@@ -1,0 +1,6 @@
+{
+  "name": "Dev Medicine Store Bahanaga",
+  "description": "Complete pharmacy storefront, doctor appointment booking with daily tokens, UPI payments, inventory & batch expiry management, GST billing, delivery portal, and admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
