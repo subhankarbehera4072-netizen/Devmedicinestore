@@ -49,8 +49,10 @@ import {
   type BookAppointmentResult,
 } from '../lib/firestoreService';
 import {
+  buildUpiIntentUrl,
   formatINR,
   formatTimestamp,
+  generateQrDataUrl,
   isExpiredDate,
   todayISO,
 } from '../lib/utils';
@@ -158,6 +160,10 @@ export function CustomerStorefront({
   const [symptoms, setSymptoms] = useState('');
   const [bookingStep, setBookingStep] = useState<'details' | 'payment'>('details');
   const [appointmentPaymentMethod, setAppointmentPaymentMethod] = useState<'upi' | 'clinic'>('upi');
+  const [upiPayerName, setUpiPayerName] = useState('');
+  const [upiUtrNumber, setUpiUtrNumber] = useState('');
+  const [step2QrDataUrl, setStep2QrDataUrl] = useState('');
+  const [upiIdCopied, setUpiIdCopied] = useState(false);
   const [bookingPaymentStatus, setBookingPaymentStatus] = useState<'pending' | 'paid' | 'failed' | 'cancelled'>('pending');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [receiptDownloading, setReceiptDownloading] = useState(false);
@@ -473,8 +479,37 @@ export function CustomerStorefront({
     const chosen = initialSchedule || docScheds[0];
     setSelectedScheduleId(chosen?.id || '');
     setSelectedSlot(chosen?.timeSlots?.[0] || '');
+    setUpiPayerName('');
+    setUpiUtrNumber('');
     navigate('doctor_detail');
   };
+
+  const step2UpiIntentUrl = useMemo(() => {
+    if (!selectedDoctor || selectedDoctor.consultationFee <= 0 || !settings.upiId) return '';
+    return buildUpiIntentUrl({
+      upiId: settings.upiId,
+      merchantName: settings.upiMerchantName || settings.storeName,
+      amount: selectedDoctor.consultationFee,
+      note: `Doctor Fee - ${selectedDoctor.name}`,
+      txRef: `DOC${Date.now().toString().slice(-8)}`,
+    });
+  }, [selectedDoctor, settings.upiId, settings.upiMerchantName, settings.storeName]);
+
+  useEffect(() => {
+    let active = true;
+    if (bookingStep === 'payment' && appointmentPaymentMethod === 'upi' && step2UpiIntentUrl) {
+      generateQrDataUrl(step2UpiIntentUrl)
+        .then((url) => {
+          if (active) setStep2QrDataUrl(url);
+        })
+        .catch(() => {
+          if (active) setStep2QrDataUrl('');
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [bookingStep, appointmentPaymentMethod, step2UpiIntentUrl]);
 
   const handleProceedToAppointmentPayment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -531,6 +566,8 @@ export function CustomerStorefront({
     paymentStatus,
     upiId: settings.upiId,
     upiIntentUrl: result.upiIntentUrl,
+    upiPayerName: result.upiPayerName,
+    utrNumber: result.utrNumber,
     bookedAt: result.bookedAt,
     storeName: settings.storeName,
     storeAddress: settings.address,
@@ -568,6 +605,19 @@ export function CustomerStorefront({
       return;
     }
 
+    const cleanPayer = upiPayerName.trim();
+    const cleanUtr = upiUtrNumber.replace(/\s+/g, '').toUpperCase();
+    if (appointmentPaymentMethod === 'upi' && selectedDoctor.consultationFee > 0) {
+      if (cleanPayer.length < 2) {
+        setBookingError('Please enter the Payer Name (the name from whose UPI / bank account you sent the payment).');
+        return;
+      }
+      if (!/^[A-Z0-9]{6,40}$/.test(cleanUtr)) {
+        setBookingError('Please enter a valid UTR / Transaction Reference Number (e.g., 12-digit UTR from PhonePe, GPay, or Paytm) to confirm payment.');
+        return;
+      }
+    }
+
     setBookingBusy(true);
     try {
       const signedInUser = user || auth.currentUser;
@@ -586,11 +636,15 @@ export function CustomerStorefront({
         patientAge: patientAge ? Number(patientAge) : undefined,
         symptoms: symptoms.trim(),
         paymentMethod: appointmentPaymentMethod,
+        upiPayerName: appointmentPaymentMethod === 'upi' ? cleanPayer : undefined,
+        utrNumber: appointmentPaymentMethod === 'upi' ? cleanUtr : undefined,
         settings,
       });
       setBookingResult(result);
       setBookingPaymentStatus('pending');
       setBookingStep('details');
+      setUpiPayerName('');
+      setUpiUtrNumber('');
 
       const receiptRecord = buildReceiptFromResult(result, 'pending');
       setRecentReceipts((prev) => {
@@ -1852,6 +1906,20 @@ export function CustomerStorefront({
                             {new Date(bookingResult.bookedAt).toLocaleString('en-IN')}
                           </p>
                         </div>
+                        {bookingResult.upiPayerName ? (
+                          <div>
+                            <p className="text-slate-500">Paid By (UPI Name)</p>
+                            <p className="font-semibold text-slate-900 mt-0.5">{bookingResult.upiPayerName}</p>
+                          </div>
+                        ) : null}
+                        {bookingResult.utrNumber ? (
+                          <div className="col-span-2">
+                            <p className="text-slate-500">UTR / Transaction Reference No.</p>
+                            <p className="font-bold text-emerald-800 font-mono-num mt-0.5">
+                              {bookingResult.utrNumber}
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                       <div className="p-4 bg-slate-50 flex flex-wrap items-center gap-2.5 no-print">
                         <button
@@ -1876,10 +1944,26 @@ export function CustomerStorefront({
                       </div>
                     </div>
 
-                    {/* Payment Panel (UPI Online or Pay at Clinic) */}
-                    {bookingResult.paymentMethod === 'upi' &&
-                    bookingResult.paymentRequestId &&
-                    bookingResult.upiIntentUrl ? (
+                    {/* Payment Summary (UPI UTR Confirmed or Pay at Clinic) */}
+                    {bookingResult.paymentMethod === 'upi' && bookingResult.utrNumber ? (
+                      <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3">
+                        <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                        <div className="text-xs text-emerald-950 space-y-1">
+                          <p className="font-bold text-sm text-emerald-900">
+                            UPI Payment Details Submitted & Confirmed ({formatINR(bookingResult.consultationFee)})
+                          </p>
+                          <p>
+                            Paid By: <strong>{bookingResult.upiPayerName || bookingResult.patientName}</strong> · UTR:{' '}
+                            <strong className="font-mono-num">{bookingResult.utrNumber}</strong>
+                          </p>
+                          <p className="text-emerald-800">
+                            Your UTR and sender name have been sent to {settings.storeName} Admin for quick cross-check. Please carry your downloaded receipt at the clinic.
+                          </p>
+                        </div>
+                      </div>
+                    ) : bookingResult.paymentMethod === 'upi' &&
+                      bookingResult.paymentRequestId &&
+                      bookingResult.upiIntentUrl ? (
                       <UpiPaymentPanel
                         referenceId={bookingResult.paymentRequestId}
                         amount={bookingResult.consultationFee}
@@ -2182,8 +2266,103 @@ export function CustomerStorefront({
                           </div>
                         </div>
 
+                        {/* Inline UPI QR + Mandatory Payer Name & UTR Verification when Online UPI is selected */}
+                        {appointmentPaymentMethod === 'upi' && selectedDoctor.consultationFee > 0 ? (
+                          <div className="p-5 bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-4">
+                            <div className="flex flex-col sm:flex-row items-center gap-4 pb-4 border-b border-emerald-200/80">
+                              <div className="w-36 h-36 bg-white border border-slate-200 rounded-xl p-2 flex items-center justify-center shrink-0">
+                                {step2QrDataUrl ? (
+                                  <img
+                                    src={step2QrDataUrl}
+                                    alt="Scan UPI QR Code"
+                                    className="w-full h-full object-contain"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">Loading QR...</span>
+                                )}
+                              </div>
+                              <div className="flex-1 space-y-2 text-center sm:text-left">
+                                <p className="text-sm font-bold text-slate-900">
+                                  1. Pay {formatINR(selectedDoctor.consultationFee)} via UPI
+                                </p>
+                                <p className="text-xs text-slate-600">
+                                  Scan the QR code or pay to UPI ID below using PhonePe, Google Pay, Paytm, or BHIM:
+                                </p>
+                                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                                  <code className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-900">
+                                    {settings.upiId}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(settings.upiId).catch(() => {});
+                                      setUpiIdCopied(true);
+                                      setTimeout(() => setUpiIdCopied(false), 2000);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    {upiIdCopied ? 'Copied!' : 'Copy UPI ID'}
+                                  </button>
+                                </div>
+                                {step2UpiIntentUrl ? (
+                                  <div className="pt-1">
+                                    <a
+                                      href={step2UpiIntentUrl}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      Open GPay / PhonePe / Paytm
+                                    </a>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className="space-y-3">
+                              <p className="text-sm font-bold text-slate-900">
+                                2. Enter Payment Proof to Confirm & Get Receipt
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                                    Payer Name (Jis naam se payment kiya) *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={upiPayerName}
+                                    onChange={(e) => setUpiPayerName(e.target.value)}
+                                    placeholder="e.g., Rajesh Kumar (Bank/UPI Name)"
+                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                                  />
+                                  <p className="text-[11px] text-slate-500 mt-1">
+                                    Enter the exact name from whose UPI/bank account the amount was sent.
+                                  </p>
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                                    UTR / Transaction Reference No. *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={upiUtrNumber}
+                                    onChange={(e) => setUpiUtrNumber(e.target.value)}
+                                    placeholder="e.g., 412345678901 (12-digit UTR)"
+                                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-mono-num uppercase focus:outline-none focus:border-emerald-600"
+                                  />
+                                  <p className="text-[11px] text-slate-500 mt-1">
+                                    Check your PhonePe / GPay / Paytm receipt for the 12-digit UTR / UPI Ref No.
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ) : null}
+
                         <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-lg text-xs text-emerald-900">
-                          Your appointment details will be sent directly to our <strong>Admin Panel</strong> and ready for instant confirmation on <strong>Store WhatsApp ({settings.phone})</strong>.
+                          Your appointment details{appointmentPaymentMethod === 'upi' ? ', UPI Payer Name & UTR' : ''} will be sent directly to our <strong>Admin Panel</strong> and ready for instant confirmation on <strong>Store WhatsApp ({settings.phone})</strong>.
                         </div>
 
                         {bookingError ? (
@@ -2198,10 +2377,10 @@ export function CustomerStorefront({
                           className="w-full py-3 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors disabled:opacity-50"
                         >
                           {bookingBusy
-                            ? 'Confirming Appointment...'
+                            ? 'Confirming Payment & Generating Receipt...'
                             : appointmentPaymentMethod === 'upi'
-                            ? `Confirm Booking & Pay via UPI (${formatINR(selectedDoctor.consultationFee)})`
-                            : `Confirm Booking — Pay at Clinic (${formatINR(selectedDoctor.consultationFee)})`}
+                            ? `Confirm Payment & Get Receipt (${formatINR(selectedDoctor.consultationFee)})`
+                            : `Confirm Booking & Get Receipt — Pay at Clinic (${formatINR(selectedDoctor.consultationFee)})`}
                         </button>
                       </form>
                     );

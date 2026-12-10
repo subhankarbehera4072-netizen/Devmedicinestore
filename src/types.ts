@@ -158,6 +158,8 @@ export interface Appointment {
   paymentMethod?: 'upi' | 'clinic';
   paymentStatus: 'pending' | 'paid' | 'failed' | 'cancelled';
   paymentRequestId?: string;
+  upiPayerName?: string;
+  utrNumber?: string;
   status: 'booked' | 'checked_in' | 'in_consultation' | 'completed' | 'cancellation_requested' | 'cancelled';
   cancellationReason?: string;
   whatsappAdminStatus?: string;
@@ -255,6 +257,7 @@ export interface PaymentRequest {
   customerUid: string;
   customerName: string;
   customerPhone?: string;
+  upiPayerName?: string;
   amount: number;
   upiId: string;
   merchantName: string;

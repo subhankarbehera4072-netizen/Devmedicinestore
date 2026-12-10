@@ -170,7 +170,7 @@ export function AdminCatalogClinic({
         hasExpiredBatch: false,
         supplierId: sup?.id || '',
         supplierName: sup?.name || '',
-        imageUrl: cleanStr(medForm.imageUrl || ASSETS.medicinesPack, 500),
+        imageUrl: cleanStr(medForm.imageUrl || ASSETS.medicinesPack, 350000),
         active: medForm.active,
       };
       if (editingMedId) {
@@ -252,7 +252,7 @@ export function AdminCatalogClinic({
         experienceYears: Math.max(0, Number(docForm.experienceYears) || 0),
         consultationFee: Math.max(0, Number(docForm.consultationFee) || 0),
         bio: cleanStr(docForm.bio, 800),
-        photoUrl: cleanStr(docForm.photoUrl || ASSETS.doctorMale, 500),
+        photoUrl: cleanStr(docForm.photoUrl || ASSETS.doctorMale, 350000),
         nextVisitDate: visitDate,
         verified: docForm.verified,
         active: docForm.active,
@@ -1227,18 +1227,30 @@ export function AdminCatalogClinic({
                         <p className="text-[10px] font-sans text-slate-500">
                           {a.paymentMethod === 'upi' ? 'UPI Online' : 'Pay at Clinic'}
                         </p>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await updateDocument('appointments', a.id, {
-                              paymentStatus: a.paymentStatus === 'paid' ? 'pending' : 'paid',
-                            });
-                            await onRefresh();
-                          }}
-                          className={`text-[11px] underline ${a.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-amber-700'}`}
-                        >
-                          {a.paymentStatus === 'paid' ? 'Paid' : 'Mark Paid'}
-                        </button>
+                        {a.upiPayerName ? (
+                          <p className="text-[10px] font-sans text-slate-700 font-medium">
+                            Paid by: {a.upiPayerName}
+                          </p>
+                        ) : null}
+                        {a.utrNumber ? (
+                          <p className="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 inline-block mt-0.5">
+                            UTR: {a.utrNumber}
+                          </p>
+                        ) : null}
+                        <div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await updateDocument('appointments', a.id, {
+                                paymentStatus: a.paymentStatus === 'paid' ? 'pending' : 'paid',
+                              });
+                              await onRefresh();
+                            }}
+                            className={`text-[11px] underline ${a.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-amber-700'}`}
+                          >
+                            {a.paymentStatus === 'paid' ? 'Paid ✓' : 'Verify & Mark Paid'}
+                          </button>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <select

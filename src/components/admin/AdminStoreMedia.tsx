@@ -63,7 +63,7 @@ function buildCleanSettingsPayload(
     lowStockThreshold: Math.max(0, Number(overrides.lowStockThreshold ?? base.lowStockThreshold) || 10),
     nearExpiryDays: Math.max(1, Number(overrides.nearExpiryDays ?? base.nearExpiryDays) || 90),
     openHours: cleanStr(overrides.openHours ?? base.openHours ?? '', 120),
-    heroImageUrl: cleanStr(overrides.heroImageUrl ?? base.heroImageUrl ?? '', 1000),
+    heroImageUrl: cleanStr(overrides.heroImageUrl ?? base.heroImageUrl ?? '', 350000),
     locationLandmark: cleanStr(overrides.locationLandmark ?? base.locationLandmark ?? '', 200),
     googleMapsUrl: cleanStr(overrides.googleMapsUrl ?? base.googleMapsUrl ?? '', 500),
   };
@@ -207,7 +207,7 @@ export function AdminStoreMedia({ settings, galleryPhotos, onRefresh }: AdminSto
           title: cleanStr(photoTitle || 'Pharmacy Photo', 140),
           caption: cleanStr(photoCaption, 400),
           category: photoCategory,
-          imageUrl: cleanStr(uploaded.imageUrl, 1000),
+          imageUrl: cleanStr(uploaded.imageUrl, 350000),
           sortOrder: Math.max(0, Math.min(10000, Number(photoOrder) || 0)),
           active: Boolean(photoActive),
         });
@@ -233,7 +233,7 @@ export function AdminStoreMedia({ settings, galleryPhotos, onRefresh }: AdminSto
           title: cleanStr(title, 140),
           caption: cleanStr(i === 0 ? photoCaption : '', 400),
           category: photoCategory,
-          imageUrl: cleanStr(uploaded.imageUrl, 1000),
+          imageUrl: cleanStr(uploaded.imageUrl, 350000),
           sortOrder: Math.min(10000, baseOrder),
           active: Boolean(photoActive),
         });
@@ -268,7 +268,7 @@ export function AdminStoreMedia({ settings, galleryPhotos, onRefresh }: AdminSto
         title: cleanStr(photoTitle || 'Pharmacy Photo', 140),
         caption: cleanStr(photoCaption, 400),
         category: photoCategory,
-        imageUrl: cleanStr(photoUrl, 1000),
+        imageUrl: cleanStr(photoUrl, 350000),
         sortOrder: Math.max(0, Math.min(10000, Number(photoOrder) || 0)),
         active: Boolean(photoActive),
       };
@@ -427,7 +427,7 @@ export function AdminStoreMedia({ settings, galleryPhotos, onRefresh }: AdminSto
                   type="text"
                   value={heroUrl}
                   onChange={(e) => setHeroUrl(e.target.value)}
-                  placeholder="https://... or uploaded /api/store-media/file/..."
+                  placeholder="https://... (or upload photo above)"
                   className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
                 />
                 <button

@@ -17,6 +17,8 @@ export interface AppointmentReceiptData {
   paymentStatus: 'pending' | 'paid' | 'failed' | 'cancelled';
   upiId?: string;
   upiIntentUrl?: string;
+  upiPayerName?: string;
+  utrNumber?: string;
   bookedAt: string;
   storeName: string;
   storeAddress: string;
@@ -81,8 +83,9 @@ function drawRoundedRect(
 
 export async function generateAppointmentReceiptPng(data: AppointmentReceiptData): Promise<string> {
   const width = 1000;
-  const hasQr = Boolean(data.paymentMethod === 'upi' && data.upiIntentUrl);
-  const height = hasQr ? 1420 : 1220;
+  const hasUtr = Boolean(data.paymentMethod === 'upi' && data.utrNumber?.trim());
+  const hasQr = Boolean(data.paymentMethod === 'upi' && data.upiIntentUrl && !hasUtr);
+  const height = hasQr ? 1420 : hasUtr ? 1320 : 1220;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -224,13 +227,21 @@ export async function generateAppointmentReceiptPng(data: AppointmentReceiptData
     data.paymentMethod === 'upi' ? 'Online UPI Payment (GPay / PhonePe / Paytm)' : 'Pay at Clinic (Cash at Counter)';
   const payStatusLabel =
     data.paymentStatus === 'paid'
-      ? 'PAID'
+      ? 'PAID & VERIFIED'
       : data.paymentMethod === 'clinic'
       ? 'PAY AT CLINIC COUNTER'
+      : hasUtr
+      ? 'UPI PAYMENT CONFIRMED (UTR SUBMITTED)'
       : 'PENDING UPI CONFIRMATION';
 
   y = drawRow('Consultation Fee', formatINR(data.consultationFee), y);
   y = drawRow('Payment Mode', payMethodLabel, y);
+  if (data.upiPayerName?.trim()) {
+    y = drawRow('Paid By (UPI Name)', data.upiPayerName.trim(), y);
+  }
+  if (data.utrNumber?.trim()) {
+    y = drawRow('UTR / Ref Number', data.utrNumber.trim(), y);
+  }
   y = drawRow('Payment Status', payStatusLabel, y);
 
   // Optional QR Code box for UPI payments

@@ -175,6 +175,8 @@ app.post('/api/notifications/appointment-whatsapp', async (req, res) => {
     patientAge,
     symptoms,
     paymentMethod,
+    upiPayerName,
+    utrNumber,
     adminPhone,
     consultationFee,
   } = req.body ?? {};
@@ -197,6 +199,14 @@ app.post('/api/notifications/appointment-whatsapp', async (req, res) => {
   const paymentLabel = paymentMethod === 'upi' ? 'UPI Online Payment' : 'Pay at Clinic (Cash)';
   const ageLine = Number.isFinite(Number(patientAge)) && Number(patientAge) > 0 ? `Age: ${Number(patientAge)} yrs` : '';
   const symptomsLine = typeof symptoms === 'string' && symptoms.trim() ? `Symptoms / Note: ${symptoms.trim().slice(0, 300)}` : '';
+  const payerLine =
+    typeof upiPayerName === 'string' && upiPayerName.trim()
+      ? `Paid By (UPI Name): ${upiPayerName.trim().slice(0, 120)}`
+      : '';
+  const utrLine =
+    typeof utrNumber === 'string' && utrNumber.trim()
+      ? `UTR / Ref No: ${utrNumber.trim().slice(0, 64)}`
+      : '';
 
   const adminMessage = [
     `*New Doctor Appointment - ${storeName}*`,
@@ -209,6 +219,8 @@ app.post('/api/notifications/appointment-whatsapp', async (req, res) => {
     symptomsLine,
     `Consultation Fee: ${feeText}`,
     `Payment Option: ${paymentLabel}`,
+    payerLine,
+    utrLine,
   ]
     .filter(Boolean)
     .join('\n');
@@ -220,8 +232,11 @@ app.post('/api/notifications/appointment-whatsapp', async (req, res) => {
     `Doctor: ${doctorName}`,
     `Date & Slot: ${visitDate} (${timeSlot})`,
     `Consultation Fee: ${feeText} (${paymentLabel})`,
+    utrLine,
     `Please arrive 15 minutes early with previous prescriptions if any.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const adminWhatsappUrl = cleanAdminPhone
     ? `https://wa.me/${cleanAdminPhone}?text=${encodeURIComponent(adminMessage)}`

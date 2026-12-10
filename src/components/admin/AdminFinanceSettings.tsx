@@ -785,6 +785,11 @@ export function AdminFinanceSettings({
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-900">{p.customerName}</p>
+                      {p.upiPayerName ? (
+                        <p className="text-[11px] font-medium text-emerald-800">
+                          UPI Sender: {p.upiPayerName}
+                        </p>
+                      ) : null}
                       <p className="text-[11px] font-mono text-slate-500">UPI ID: {p.upiId}</p>
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num font-bold">{formatINR(p.amount)}</td>

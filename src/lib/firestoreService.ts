@@ -132,13 +132,14 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 async function prepareImageForUpload(
   file: File,
-  maxDimension = 1600,
-  quality = 0.85
-): Promise<{ base64Data: string; mimeType: string; fileName: string }> {
+  maxDimension = 1200,
+  quality = 0.82,
+  maxChars = 280000
+): Promise<{ base64Data: string; mimeType: string; fileName: string; blob?: Blob }> {
   const safeBase =
     cleanStr(file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_'), 100) || 'photo';
 
-  // Compress & normalize any browser-decodable image (including large mobile camera shots) to crisp JPEG
+  // Compress & normalize any browser-decodable image (including large mobile camera shots) to crisp portable JPEG
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try {
       const objectUrl = URL.createObjectURL(file);
@@ -150,34 +151,57 @@ async function prepareImageForUpload(
           el.src = objectUrl;
         });
 
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-        if (width > maxDimension || height > maxDimension) {
-          if (width >= height) {
-            height = Math.max(1, Math.round((height * maxDimension) / width));
-            width = maxDimension;
-          } else {
-            width = Math.max(1, Math.round((width * maxDimension) / height));
-            height = maxDimension;
-          }
-        }
+        const naturalW = img.naturalWidth || img.width;
+        const naturalH = img.naturalHeight || img.height;
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
+        const renderAt = (dim: number, q: number): string => {
+          let width = naturalW;
+          let height = naturalH;
+          if (width > dim || height > dim) {
+            if (width >= height) {
+              height = Math.max(1, Math.round((height * dim) / width));
+              width = dim;
+            } else {
+              width = Math.max(1, Math.round((width * dim) / height));
+              height = dim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return '';
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
-          if (dataUrl.startsWith('data:image/jpeg;base64,')) {
-            return {
-              base64Data: dataUrl,
-              mimeType: 'image/jpeg',
-              fileName: `${safeBase}.jpg`,
-            };
+          return canvas.toDataURL('image/jpeg', q);
+        };
+
+        const steps: Array<[number, number]> = [
+          [maxDimension, quality],
+          [Math.min(maxDimension, 1000), 0.72],
+          [Math.min(maxDimension, 840), 0.62],
+          [Math.min(maxDimension, 680), 0.52],
+          [540, 0.45],
+        ];
+
+        let bestDataUrl = '';
+        for (const [dim, q] of steps) {
+          const candidate = renderAt(dim, q);
+          if (candidate.startsWith('data:image/jpeg;base64,')) {
+            bestDataUrl = candidate;
+            if (candidate.length <= maxChars) {
+              break;
+            }
           }
+        }
+
+        if (bestDataUrl) {
+          return {
+            base64Data: bestDataUrl,
+            mimeType: 'image/jpeg',
+            fileName: `${safeBase}.jpg`,
+          };
         }
       } finally {
         URL.revokeObjectURL(objectUrl);
@@ -200,10 +224,28 @@ async function prepareImageForUpload(
   };
 }
 
+async function tryUploadToFirebaseStorage(
+  storagePath: string,
+  file: File,
+  contentType: string,
+  timeoutMs = 2500
+): Promise<string | null> {
+  try {
+    const storageRef = ref(storage, storagePath);
+    const url = await Promise.race<string>([
+      uploadBytes(storageRef, file, { contentType }).then(() => getDownloadURL(storageRef)),
+      new Promise<string>((_, reject) => setTimeout(() => reject(new Error('storage_timeout')), timeoutMs)),
+    ]);
+    return url || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadPrescriptionFile(
   uid: string,
   file: File
-): Promise<{ fileUrl: string; fileName: string; storageMode: 'firebase_storage' | 'server_fallback' }> {
+): Promise<{ fileUrl: string; fileName: string; storageMode: 'firebase_storage' | 'portable_cloud' | 'server_fallback' }> {
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   let mimeType = isPdf ? 'application/pdf' : file.type || 'image/jpeg';
   let fileName = cleanStr(file.name.replace(/[^a-zA-Z0-9._-]/g, '_'), 160) || (isPdf ? 'prescription.pdf' : 'prescription.jpg');
@@ -215,104 +257,88 @@ export async function uploadPrescriptionFile(
     }
     base64Data = await readFileAsDataUrl(file);
   } else {
-    const prepared = await prepareImageForUpload(file, 1600, 0.85);
+    const prepared = await prepareImageForUpload(file, 1100, 0.78, 280000);
     base64Data = prepared.base64Data;
     mimeType = prepared.mimeType;
     fileName = prepared.fileName;
   }
 
-  // Try Firebase Storage only if quick (< 2.5s), otherwise use validated server endpoint immediately
-  try {
-    const storageRef = ref(storage, `prescriptions/${uid}/${Date.now()}_${fileName}`);
-    const fileUrl = await Promise.race<string>([
-      uploadBytes(storageRef, file, { contentType: mimeType }).then(() => getDownloadURL(storageRef)),
-      new Promise<string>((_, reject) => setTimeout(() => reject(new Error('storage_timeout')), 2500)),
-    ]);
-    if (fileUrl) {
-      return { fileUrl, fileName, storageMode: 'firebase_storage' };
-    }
-  } catch {
-    // Use validated server upload immediately
+  const storageUrl = await tryUploadToFirebaseStorage(`prescriptions/${uid}/${Date.now()}_${fileName}`, file, mimeType);
+  if (storageUrl) {
+    return { fileUrl: storageUrl, fileName, storageMode: 'firebase_storage' };
   }
 
-  const res = await fetch('/api/prescriptions/upload', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileName, mimeType, base64Data }),
-  });
-  const text = await res.text();
-  let json: { fileUrl?: string; fileName?: string; error?: string } = {};
+  if (!isPdf && base64Data.length <= 340000) {
+    return { fileUrl: base64Data, fileName, storageMode: 'portable_cloud' };
+  }
+
   try {
-    json = JSON.parse(text);
+    const res = await fetch('/api/prescriptions/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName, mimeType, base64Data }),
+    });
+    const text = await res.text();
+    const json = JSON.parse(text) as { fileUrl?: string; fileName?: string; error?: string };
+    if (res.ok && json.fileUrl) {
+      return { fileUrl: json.fileUrl, fileName: json.fileName || fileName, storageMode: 'server_fallback' };
+    }
   } catch {
-    throw new Error('Prescription upload failed on server. Please try a smaller photo.');
+    // Static host without backend API
   }
-  if (!res.ok || !json.fileUrl) {
-    throw new Error(json.error || 'Prescription upload failed.');
+
+  if (base64Data.length <= 340000) {
+    return { fileUrl: base64Data, fileName, storageMode: 'portable_cloud' };
   }
-  return { fileUrl: json.fileUrl, fileName: json.fileName || fileName, storageMode: 'server_fallback' };
+  throw new Error('Please upload a clear photo (JPG/PNG) of your prescription.');
 }
 
 export async function uploadDoctorPhoto(
   file: File
-): Promise<{ photoUrl: string; storageMode: 'firebase_storage' | 'server_fallback' }> {
+): Promise<{ photoUrl: string; storageMode: 'firebase_storage' | 'portable_cloud' }> {
   if (file.size > 20 * 1024 * 1024) {
     throw new Error('Selected photo is too large (max 20MB).');
   }
-  const prepared = await prepareImageForUpload(file, 900, 0.85);
+  const prepared = await prepareImageForUpload(file, 760, 0.8, 240000);
 
-  const res = await fetch('/api/doctors/upload-photo', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: prepared.fileName,
-      mimeType: prepared.mimeType,
-      base64Data: prepared.base64Data,
-    }),
-  });
-  const text = await res.text();
-  let json: { photoUrl?: string; error?: string } = {};
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error('Doctor photo upload failed on server. Please try again.');
+  const storageUrl = await tryUploadToFirebaseStorage(
+    `doctors/${Date.now()}_${prepared.fileName}`,
+    file,
+    prepared.mimeType
+  );
+  if (storageUrl) {
+    return { photoUrl: storageUrl, storageMode: 'firebase_storage' };
   }
-  if (!res.ok || !json.photoUrl) {
-    throw new Error(json.error || 'Doctor photo upload failed.');
+
+  if (prepared.base64Data.length > 340000) {
+    throw new Error('Doctor photo is too large after compression. Please choose a smaller JPG/PNG image.');
   }
-  return { photoUrl: json.photoUrl, storageMode: 'server_fallback' };
+  return { photoUrl: prepared.base64Data, storageMode: 'portable_cloud' };
 }
 
 export async function uploadStorePhoto(
   file: File,
   folder: 'hero' | 'gallery'
-): Promise<{ imageUrl: string; storageMode: 'firebase_storage' | 'server_fallback' }> {
+): Promise<{ imageUrl: string; storageMode: 'firebase_storage' | 'portable_cloud' }> {
   if (file.size > 20 * 1024 * 1024) {
     throw new Error('Selected photo is too large (max 20MB).');
   }
-  const prepared = await prepareImageForUpload(file, 1600, 0.85);
+  const maxDim = folder === 'hero' ? 1200 : 1080;
+  const prepared = await prepareImageForUpload(file, maxDim, 0.8, 280000);
 
-  const res = await fetch('/api/store-media/upload', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: prepared.fileName,
-      mimeType: prepared.mimeType,
-      base64Data: prepared.base64Data,
-      folder,
-    }),
-  });
-  const text = await res.text();
-  let json: { imageUrl?: string; error?: string } = {};
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error('Store photo upload failed on server. Please try a JPG or PNG photo.');
+  const storageUrl = await tryUploadToFirebaseStorage(
+    `store-media/${folder}/${Date.now()}_${prepared.fileName}`,
+    file,
+    prepared.mimeType
+  );
+  if (storageUrl) {
+    return { imageUrl: storageUrl, storageMode: 'firebase_storage' };
   }
-  if (!res.ok || !json.imageUrl) {
-    throw new Error(json.error || 'Store photo upload failed.');
+
+  if (prepared.base64Data.length > 340000) {
+    throw new Error('Photo is too large after compression. Please choose a clearer JPG/PNG photo.');
   }
-  return { imageUrl: json.imageUrl, storageMode: 'server_fallback' };
+  return { imageUrl: prepared.base64Data, storageMode: 'portable_cloud' };
 }
 
 export async function submitPrescriptionRecord(params: {
@@ -332,7 +358,7 @@ export async function submitPrescriptionRecord(params: {
       customerUid: params.customerUid,
       customerName: cleanStr(params.customerName, 120),
       customerPhone: cleanStr(params.customerPhone, 20),
-      fileUrl: cleanStr(params.fileUrl, 1000),
+      fileUrl: cleanStr(params.fileUrl, 350000),
       fileName: cleanStr(params.fileName, 200),
       status: 'pending_review',
       createdAt: serverTimestamp(),
@@ -376,6 +402,8 @@ export interface BookAppointmentResult {
   paymentRequestId?: string;
   upiIntentUrl?: string;
   gatewayOrderId?: string;
+  upiPayerName?: string;
+  utrNumber?: string;
   bookedAt: string;
   whatsapp: {
     apiConfigured: boolean;
@@ -396,12 +424,20 @@ export async function bookDoctorAppointmentAtomic(params: {
   patientAge?: number;
   symptoms?: string;
   paymentMethod: 'upi' | 'clinic';
+  upiPayerName?: string;
+  utrNumber?: string;
   settings: StoreSettings;
 }): Promise<BookAppointmentResult> {
   const schedRef = doc(db, 'doctorSchedules', params.schedule.id);
   const apptRef = doc(collection(db, 'appointments'));
   const notifRef = doc(collection(db, 'notifications'));
   const bookedAt = new Date().toISOString();
+
+  const cleanPayerName = params.paymentMethod === 'upi' ? cleanStr(params.upiPayerName, 120) : '';
+  const cleanUtr =
+    params.paymentMethod === 'upi'
+      ? cleanStr((params.utrNumber || '').replace(/\s+/g, '').toUpperCase(), 64)
+      : '';
 
   let paymentRequestId: string | undefined;
   let upiIntentUrl: string | undefined;
@@ -493,6 +529,12 @@ export async function bookDoctorAppointmentAtomic(params: {
       if (paymentRequestId) {
         apptPayload.paymentRequestId = paymentRequestId;
       }
+      if (cleanPayerName) {
+        apptPayload.upiPayerName = cleanPayerName;
+      }
+      if (cleanUtr) {
+        apptPayload.utrNumber = cleanUtr;
+      }
       if (typeof params.patientAge === 'number' && params.patientAge > 0) {
         apptPayload.patientAge = params.patientAge;
       }
@@ -515,21 +557,36 @@ export async function bookDoctorAppointmentAtomic(params: {
           upiIntentUrl: cleanStr(upiIntentUrl, 600),
           status: 'pending',
           verifiedByWebhook: false,
-          notes: `Appointment ${tokenCode} - ${cleanStr(params.doctor.name, 80)}`,
+          notes: cleanStr(
+            `Appointment ${tokenCode} - ${params.doctor.name}${cleanPayerName ? ` | Payer: ${cleanPayerName}` : ''}`,
+            300
+          ),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
+        if (cleanPayerName) {
+          payPayload.upiPayerName = cleanPayerName;
+        }
+        if (cleanUtr) {
+          payPayload.utrNumber = cleanUtr;
+        }
         if (gatewayOrderId) {
           payPayload.gatewayOrderId = cleanStr(gatewayOrderId, 128);
         }
         tx.set(payRef, payPayload);
       }
 
-      const payText = params.paymentMethod === 'upi' ? 'UPI Online' : 'Pay at Clinic';
+      const payText =
+        params.paymentMethod === 'upi'
+          ? `UPI Online${cleanPayerName ? ` · Payer: ${cleanPayerName}` : ''}${cleanUtr ? ` · UTR: ${cleanUtr}` : ''}`
+          : 'Pay at Clinic';
       tx.set(notifRef, {
         type: 'appointment',
-        title: `New Appointment ${tokenCode}`,
-        message: `${cleanStr(params.patientName, 70)} (${cleanStr(params.patientPhone, 16)}) booked ${cleanStr(params.doctor.name, 70)} on ${params.schedule.visitDate} (${params.timeSlot}) · ${payText}.`,
+        title: cleanStr(`New Appointment ${tokenCode}`, 140),
+        message: cleanStr(
+          `${cleanStr(params.patientName, 60)} (${cleanStr(params.patientPhone, 16)}) booked ${cleanStr(params.doctor.name, 60)} on ${params.schedule.visitDate} (${params.timeSlot}) · ${payText}.`,
+          400
+        ),
         referenceId: apptRef.id,
         customerUid: params.patientUid,
         read: false,
@@ -555,6 +612,8 @@ export async function bookDoctorAppointmentAtomic(params: {
     params.symptoms?.trim() ? `Symptoms / Note: ${params.symptoms.trim()}` : '',
     `Consultation Fee: Rs.${params.doctor.consultationFee}`,
     `Payment Option: ${payLabel}`,
+    cleanPayerName ? `Paid By (UPI Name): ${cleanPayerName}` : '',
+    cleanUtr ? `UTR / Ref No: ${cleanUtr}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -582,6 +641,8 @@ export async function bookDoctorAppointmentAtomic(params: {
         patientAge: params.patientAge,
         symptoms: params.symptoms,
         paymentMethod: params.paymentMethod,
+        upiPayerName: cleanPayerName || undefined,
+        utrNumber: cleanUtr || undefined,
         adminPhone: adminWaPhone,
         consultationFee: params.doctor.consultationFee,
       }),
@@ -629,6 +690,8 @@ export async function bookDoctorAppointmentAtomic(params: {
     paymentRequestId,
     upiIntentUrl,
     gatewayOrderId,
+    upiPayerName: cleanPayerName || undefined,
+    utrNumber: cleanUtr || undefined,
     bookedAt,
     whatsapp,
   };

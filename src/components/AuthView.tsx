@@ -41,7 +41,15 @@ export function AuthView({ mode = 'customer', onBack, onSuccess }: AuthViewProps
         onSuccess();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (msg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setError(
+          `Domain "${host}" is not yet authorized in Firebase Authentication. Open Firebase Console -> Authentication -> Settings -> Authorized domains -> Add "${host}", then try Google Sign-In again.`
+        );
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
