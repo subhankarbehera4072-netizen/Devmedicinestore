@@ -29,17 +29,18 @@ import {
 import { createTranslator } from '../lib/i18n';
 import { listCollection, loadStoreSettings, saveStoreSettings } from '../lib/firestoreService';
 import { DEFAULT_STORE_SETTINGS, normalizeStoreSettings } from '../lib/utils';
-import type {
-  AppNotification,
-  CartItem,
-  Category,
-  Doctor,
-  DoctorSchedule,
-  GalleryPhoto,
-  Language,
-  Medicine,
-  StoreSettings,
-  UserProfile,
+import {
+  resolveBundledAsset,
+  type AppNotification,
+  type CartItem,
+  type Category,
+  type Doctor,
+  type DoctorSchedule,
+  type GalleryPhoto,
+  type Language,
+  type Medicine,
+  type StoreSettings,
+  type UserProfile,
 } from '../types';
 
 export interface IntegrationStatus {
@@ -149,16 +150,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (loadedSettings) {
         const normalized = normalizeStoreSettings(loadedSettings);
-        setSettings(normalized.settings);
+        setSettings({
+          ...normalized.settings,
+          heroImageUrl: resolveBundledAsset(normalized.settings.heroImageUrl),
+        });
         setSettingsNeedsSync(normalized.changed);
       } else {
         setSettings(DEFAULT_STORE_SETTINGS);
       }
       setCategories(cats.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)));
-      setMedicines(meds);
-      setDoctors(docs);
+      setMedicines(
+        meds.map((m) => ({
+          ...m,
+          imageUrl: resolveBundledAsset(m.imageUrl),
+        }))
+      );
+      setDoctors(
+        docs.map((d) => ({
+          ...d,
+          photoUrl: resolveBundledAsset(d.photoUrl),
+        }))
+      );
       setSchedules(scheds.sort((a, b) => a.visitDate.localeCompare(b.visitDate)));
-      setGalleryPhotos(photos.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)));
+      setGalleryPhotos(
+        photos
+          .map((p) => ({
+            ...p,
+            imageUrl: resolveBundledAsset(p.imageUrl),
+          }))
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      );
     } finally {
       setCatalogLoading(false);
     }

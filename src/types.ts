@@ -1,16 +1,36 @@
 import type { Timestamp } from 'firebase/firestore';
+import storeLogoImg from './assets/images/store_logo_1796815070828.jpg';
+import heroPharmacyImg from './assets/images/hero_pharmacy_storefront_1796812982395.jpg';
+import doctorMaleImg from './assets/images/doctor_portrait_male_1796812982737.jpg';
+import doctorFemaleImg from './assets/images/doctor_portrait_female_1796812983324.jpg';
+import medicinesPackImg from './assets/images/category_medicines_pack_1796812984126.jpg';
+import wellnessCareImg from './assets/images/category_wellness_care_1796812983931.jpg';
 
 export type Language = 'en' | 'hi' | 'or';
 export type UserRole = 'customer' | 'delivery' | 'admin';
 
 export const ASSETS = {
-  storeLogo: '/src/assets/images/store_logo_1796815070828.jpg',
-  heroPharmacy: '/src/assets/images/hero_pharmacy_storefront_1796812982395.jpg',
-  doctorMale: '/src/assets/images/doctor_portrait_male_1796812982737.jpg',
-  doctorFemale: '/src/assets/images/doctor_portrait_female_1796812983324.jpg',
-  medicinesPack: '/src/assets/images/category_medicines_pack_1796812984126.jpg',
-  wellnessCare: '/src/assets/images/category_wellness_care_1796812983931.jpg',
+  storeLogo: storeLogoImg,
+  heroPharmacy: heroPharmacyImg,
+  doctorMale: doctorMaleImg,
+  doctorFemale: doctorFemaleImg,
+  medicinesPack: medicinesPackImg,
+  wellnessCare: wellnessCareImg,
 } as const;
+
+const LEGACY_ASSET_MAP: Record<string, string> = {
+  '/src/assets/images/store_logo_1796815070828.jpg': storeLogoImg,
+  '/src/assets/images/hero_pharmacy_storefront_1796812982395.jpg': heroPharmacyImg,
+  '/src/assets/images/doctor_portrait_male_1796812982737.jpg': doctorMaleImg,
+  '/src/assets/images/doctor_portrait_female_1796812983324.jpg': doctorFemaleImg,
+  '/src/assets/images/category_medicines_pack_1796812984126.jpg': medicinesPackImg,
+  '/src/assets/images/category_wellness_care_1796812983931.jpg': wellnessCareImg,
+};
+
+export function resolveBundledAsset(url?: string): string {
+  if (!url) return '';
+  return LEGACY_ASSET_MAP[url.trim()] || url;
+}
 
 export interface UserProfile {
   id: string;
