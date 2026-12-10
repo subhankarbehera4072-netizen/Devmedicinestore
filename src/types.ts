@@ -48,6 +48,16 @@ export interface UserProfile {
   updatedAt?: Timestamp;
 }
 
+export interface AdminEmailGrant {
+  id: string;
+  email: string;
+  name: string;
+  addedBy: string;
+  active: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -216,6 +226,8 @@ export interface Order {
   paymentMethod: 'upi' | 'cod';
   paymentStatus: 'pending' | 'paid' | 'failed' | 'cancelled';
   paymentRequestId?: string;
+  upiPayerName?: string;
+  utrNumber?: string;
   orderStatus:
     | 'placed'
     | 'awaiting_rx_review'

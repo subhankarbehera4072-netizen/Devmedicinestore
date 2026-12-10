@@ -93,9 +93,31 @@ export function AdminCatalogClinic({
     bio: '',
     photoUrl: ASSETS.doctorMale as string,
     nextVisitDate: todayISO(),
+    visitTime: '10:00 AM - 02:00 PM',
     verified: true,
     active: true,
   });
+
+  const parseSingleVisitTime = (raw: string) => {
+    const cleanTime = cleanStr(raw, 40) || '10:00 AM - 02:00 PM';
+    const parts = cleanTime
+      .split(/\s*[-–—]\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const startTime = cleanStr(parts[0] || cleanTime, 20) || '10:00 AM';
+    const endTime = cleanStr(parts[1] || parts[0] || cleanTime, 20) || startTime;
+    return { cleanTime, startTime, endTime };
+  };
+
+  const formatSingleScheduleTime = (s: DoctorSchedule): string => {
+    if (s.timeSlots && s.timeSlots.length === 1 && s.timeSlots[0]?.trim()) {
+      return s.timeSlots[0].trim();
+    }
+    if (s.startTime && s.endTime && s.startTime !== s.endTime) {
+      return `${s.startTime} - ${s.endTime}`;
+    }
+    return s.startTime || s.timeSlots?.[0] || '10:00 AM - 02:00 PM';
+  };
 
   const handleDoctorPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -119,10 +141,7 @@ export function AdminCatalogClinic({
   const [schedForm, setSchedForm] = useState({
     doctorId: '',
     visitDate: todayISO(),
-    startTime: '10:00 AM',
-    endTime: '02:00 PM',
-    maxTokens: '30',
-    timeSlotsText: '10:00 AM - 11:00 AM, 11:00 AM - 12:00 PM, 12:00 PM - 01:00 PM, 01:00 PM - 02:00 PM',
+    visitTime: '10:00 AM - 02:00 PM',
     status: 'scheduled' as DoctorSchedule['status'],
     notes: '',
   });
@@ -267,26 +286,29 @@ export function AdminCatalogClinic({
         notify('Doctor added with visiting date.');
       }
 
-      // Automatically ensure a bookable visiting schedule exists for the selected visiting date
+      // Automatically create or update the visiting schedule for the selected visiting date & single time
       if (visitDate && savedDoctorId) {
-        const hasSchedOnDate = schedules.some(
+        const { cleanTime, startTime, endTime } = parseSingleVisitTime(docForm.visitTime);
+        const existingSchedOnDate = schedules.find(
           (s) => s.doctorId === savedDoctorId && s.visitDate === visitDate && s.status === 'scheduled'
         );
-        if (!hasSchedOnDate) {
+        if (existingSchedOnDate) {
+          await updateDocument('doctorSchedules', existingSchedOnDate.id, {
+            doctorName: payload.name,
+            startTime,
+            endTime,
+            timeSlots: [cleanTime],
+          }).catch(() => {});
+        } else {
           await createDocument('doctorSchedules', {
             doctorId: savedDoctorId,
             doctorName: payload.name,
             visitDate,
-            startTime: '10:00 AM',
-            endTime: '02:00 PM',
-            maxTokens: 30,
+            startTime,
+            endTime,
+            maxTokens: 500,
             bookedTokens: 0,
-            timeSlots: [
-              '10:00 AM - 11:00 AM',
-              '11:00 AM - 12:00 PM',
-              '12:00 PM - 01:00 PM',
-              '01:00 PM - 02:00 PM',
-            ],
+            timeSlots: [cleanTime],
             status: 'scheduled',
             notes: 'Scheduled via Doctor Profile visiting date.',
           }).catch(() => {});
@@ -304,6 +326,7 @@ export function AdminCatalogClinic({
         bio: '',
         photoUrl: ASSETS.doctorMale,
         nextVisitDate: todayISO(),
+        visitTime: '10:00 AM - 02:00 PM',
         verified: true,
         active: true,
       });
@@ -324,26 +347,22 @@ export function AdminCatalogClinic({
         setBusy(false);
         return;
       }
-      const slots = schedForm.timeSlotsText
-        .split(',')
-        .map((s) => cleanStr(s, 40))
-        .filter(Boolean)
-        .slice(0, 24);
-      if (slots.length === 0) {
-        notify('Enter at least one comma-separated time slot.');
+      if (!schedForm.visitTime.trim()) {
+        notify('Please enter the doctor visiting time.');
         setBusy(false);
         return;
       }
+      const { cleanTime, startTime, endTime } = parseSingleVisitTime(schedForm.visitTime);
       const existingSched = schedules.find((s) => s.id === editingSchedId);
       const payload = {
         doctorId: docObj.id,
         doctorName: docObj.name,
         visitDate: schedForm.visitDate,
-        startTime: cleanStr(schedForm.startTime, 20),
-        endTime: cleanStr(schedForm.endTime, 20),
-        maxTokens: Math.max(1, Number(schedForm.maxTokens) || 20),
+        startTime,
+        endTime,
+        maxTokens: existingSched?.maxTokens || 500,
         bookedTokens: existingSched?.bookedTokens || 0,
-        timeSlots: slots,
+        timeSlots: [cleanTime],
         status: schedForm.status,
         notes: cleanStr(schedForm.notes, 300),
       };
@@ -355,6 +374,13 @@ export function AdminCatalogClinic({
         notify('Doctor visiting schedule created.');
       }
       setEditingSchedId(null);
+      setSchedForm({
+        doctorId: docObj.id,
+        visitDate: todayISO(),
+        visitTime: '10:00 AM - 02:00 PM',
+        status: 'scheduled',
+        notes: '',
+      });
       await onRefresh();
     } finally {
       setBusy(false);
@@ -837,6 +863,19 @@ export function AdminCatalogClinic({
                 />
               </div>
               <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">
+                  Visiting Time *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., 10:00 AM - 02:00 PM"
+                  value={docForm.visitTime}
+                  onChange={(e) => setDocForm({ ...docForm, visitTime: e.target.value })}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div className="flex flex-col sm:col-span-2 lg:col-span-3">
                 <label className="text-[11px] font-medium text-slate-600 mb-1">Short Bio</label>
                 <input
                   placeholder="Short Bio"
@@ -941,12 +980,17 @@ export function AdminCatalogClinic({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {doctors.map((d) => {
-              const upcomingDate =
-                d.nextVisitDate ||
+              const matchedSched =
+                (d.nextVisitDate
+                  ? schedules.find(
+                      (s) => s.doctorId === d.id && s.status === 'scheduled' && s.visitDate === d.nextVisitDate
+                    )
+                  : undefined) ||
                 schedules.find(
                   (s) => s.doctorId === d.id && s.status === 'scheduled' && s.visitDate >= todayISO()
-                )?.visitDate ||
-                '';
+                );
+              const upcomingDate = d.nextVisitDate || matchedSched?.visitDate || '';
+              const upcomingTime = matchedSched ? formatSingleScheduleTime(matchedSched) : '';
               return (
               <div key={d.id} className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -967,7 +1011,10 @@ export function AdminCatalogClinic({
                     <p className="text-sm font-bold text-slate-900 truncate">{d.name}</p>
                     <p className="text-xs text-slate-600 truncate">{d.qualification} · {d.specialization}</p>
                     <p className="text-xs font-mono-num text-emerald-700 mt-0.5">
-                      Fee: {formatINR(d.consultationFee)} · {upcomingDate ? `Visit: ${upcomingDate}` : 'Date not set'}
+                      Fee: {formatINR(d.consultationFee)} ·{' '}
+                      {upcomingDate
+                        ? `Visit: ${upcomingDate}${upcomingTime ? ` (${upcomingTime})` : ''}`
+                        : 'Date not set'}
                     </p>
                   </div>
                 </div>
@@ -986,6 +1033,7 @@ export function AdminCatalogClinic({
                         bio: d.bio || '',
                         photoUrl: d.photoUrl || ASSETS.doctorMale,
                         nextVisitDate: upcomingDate || todayISO(),
+                        visitTime: upcomingTime || '10:00 AM - 02:00 PM',
                         verified: d.verified,
                         active: d.active,
                       });
@@ -1021,62 +1069,52 @@ export function AdminCatalogClinic({
               {editingSchedId ? 'Edit Visiting Schedule' : 'Create Doctor Visiting Schedule'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <select
-                required
-                value={schedForm.doctorId}
-                onChange={(e) => setSchedForm({ ...schedForm, doctorId: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Select Doctor *</option>
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-              <input
-                type="date"
-                required
-                value={schedForm.visitDate}
-                onChange={(e) => setSchedForm({ ...schedForm, visitDate: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <input
-                required
-                placeholder="Start Time (e.g., 10:00 AM)"
-                value={schedForm.startTime}
-                onChange={(e) => setSchedForm({ ...schedForm, startTime: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <input
-                required
-                placeholder="End Time (e.g., 02:00 PM)"
-                value={schedForm.endTime}
-                onChange={(e) => setSchedForm({ ...schedForm, endTime: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <input
-                type="number"
-                required
-                min={1}
-                placeholder="Max Daily Tokens"
-                value={schedForm.maxTokens}
-                onChange={(e) => setSchedForm({ ...schedForm, maxTokens: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <select
-                value={schedForm.status}
-                onChange={(e) => setSchedForm({ ...schedForm, status: e.target.value as DoctorSchedule['status'] })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-              <input
-                placeholder="Time Slots (comma separated)"
-                value={schedForm.timeSlotsText}
-                onChange={(e) => setSchedForm({ ...schedForm, timeSlotsText: e.target.value })}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg sm:col-span-2"
-              />
+              <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">Doctor *</label>
+                <select
+                  required
+                  value={schedForm.doctorId}
+                  onChange={(e) => setSchedForm({ ...schedForm, doctorId: e.target.value })}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">Select Doctor *</option>
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">Visit Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={schedForm.visitDate}
+                  onChange={(e) => setSchedForm({ ...schedForm, visitDate: e.target.value })}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">Visiting Time *</label>
+                <input
+                  required
+                  placeholder="e.g., 10:00 AM - 02:00 PM"
+                  value={schedForm.visitTime}
+                  onChange={(e) => setSchedForm({ ...schedForm, visitTime: e.target.value })}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">Status</label>
+                <select
+                  value={schedForm.status}
+                  onChange={(e) => setSchedForm({ ...schedForm, status: e.target.value as DoctorSchedule['status'] })}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="scheduled">Scheduled</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
             </div>
             <div className="flex justify-end">
               <button
@@ -1095,8 +1133,8 @@ export function AdminCatalogClinic({
                 <tr>
                   <th className="px-4 py-3 font-semibold">Doctor</th>
                   <th className="px-4 py-3 font-semibold">Visit Date</th>
-                  <th className="px-4 py-3 font-semibold">Timings</th>
-                  <th className="px-4 py-3 font-semibold text-right">Tokens Booked</th>
+                  <th className="px-4 py-3 font-semibold">Visiting Time</th>
+                  <th className="px-4 py-3 font-semibold text-right">Bookings</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold text-right">Actions</th>
                 </tr>
@@ -1106,9 +1144,9 @@ export function AdminCatalogClinic({
                   <tr key={s.id}>
                     <td className="px-4 py-3 font-semibold text-slate-900">{s.doctorName}</td>
                     <td className="px-4 py-3 font-mono-num">{s.visitDate}</td>
-                    <td className="px-4 py-3 text-slate-600">{s.startTime} – {s.endTime}</td>
+                    <td className="px-4 py-3 text-slate-600">{formatSingleScheduleTime(s)}</td>
                     <td className="px-4 py-3 text-right font-mono-num">
-                      {s.bookedTokens} / {s.maxTokens}
+                      {s.bookedTokens}
                     </td>
                     <td className="px-4 py-3 capitalize font-medium text-emerald-700">{s.status}</td>
                     <td className="px-4 py-3 text-right">
@@ -1119,10 +1157,7 @@ export function AdminCatalogClinic({
                           setSchedForm({
                             doctorId: s.doctorId,
                             visitDate: s.visitDate,
-                            startTime: s.startTime,
-                            endTime: s.endTime,
-                            maxTokens: String(s.maxTokens),
-                            timeSlotsText: s.timeSlots.join(', '),
+                            visitTime: formatSingleScheduleTime(s),
                             status: s.status,
                             notes: s.notes || '',
                           });

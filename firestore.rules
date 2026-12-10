@@ -19,6 +19,11 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 &&
+        id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function isGuestPatientId(uid) {
       return uid is string && uid.size() >= 12 && uid.size() <= 72 && uid.matches('^guest_[a-zA-Z0-9_\\-]+$');
     }
@@ -31,8 +36,17 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isAdmin() {
+    function isPrimaryOwner() {
       return isVerified() && request.auth.token.email == 'subhankarbehera4072@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryOwner() || (
+        isVerified() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())).data.active == true
+      );
     }
 
     function isDeliveryStaff() {
@@ -62,6 +76,17 @@ service cloud.firestore {
         isValidStr(data.email, 3, 160) &&
         isValidStr(data.name, 1, 120) &&
         data.createdAt is timestamp;
+    }
+
+    function isValidAdminEmailGrant(data) {
+      return data.keys().hasAll(['email', 'name', 'addedBy', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'name', 'addedBy', 'active', 'createdAt', 'updatedAt']) &&
+        isValidEmailId(data.email) &&
+        isValidStr(data.name, 1, 120) &&
+        isValidStr(data.addedBy, 3, 160) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidUser(data) {
@@ -227,7 +252,7 @@ service cloud.firestore {
 
     function isValidOrder(data) {
       return data.keys().hasAll(['orderNumber', 'customerUid', 'customerName', 'customerPhone', 'deliveryAddress', 'items', 'subtotal', 'gstAmount', 'deliveryFee', 'totalAmount', 'requiresPrescription', 'prescriptionStatus', 'paymentMethod', 'paymentStatus', 'orderStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['orderNumber', 'customerUid', 'customerName', 'customerPhone', 'deliveryAddress', 'city', 'pincode', 'items', 'subtotal', 'gstAmount', 'deliveryFee', 'discount', 'totalAmount', 'requiresPrescription', 'prescriptionId', 'prescriptionStatus', 'paymentMethod', 'paymentStatus', 'paymentRequestId', 'orderStatus', 'deliveryStaffUid', 'deliveryStaffName', 'deliveryNotes', 'deliveredAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['orderNumber', 'customerUid', 'customerName', 'customerPhone', 'deliveryAddress', 'city', 'pincode', 'items', 'subtotal', 'gstAmount', 'deliveryFee', 'discount', 'totalAmount', 'requiresPrescription', 'prescriptionId', 'prescriptionStatus', 'paymentMethod', 'paymentStatus', 'paymentRequestId', 'upiPayerName', 'utrNumber', 'orderStatus', 'deliveryStaffUid', 'deliveryStaffName', 'deliveryNotes', 'deliveredAt', 'createdAt', 'updatedAt']) &&
         isValidStr(data.orderNumber, 1, 40) &&
         isValidId(data.customerUid) &&
         isValidStr(data.customerName, 1, 120) &&
@@ -248,6 +273,8 @@ service cloud.firestore {
         data.paymentMethod in ['upi', 'cod'] &&
         data.paymentStatus in ['pending', 'paid', 'failed', 'cancelled'] &&
         isOptStr(data, 'paymentRequestId', 128) &&
+        isOptStr(data, 'upiPayerName', 120) &&
+        isOptStr(data, 'utrNumber', 64) &&
         data.orderStatus in ['placed', 'awaiting_rx_review', 'confirmed', 'packed', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'] &&
         isOptStr(data, 'deliveryStaffUid', 128) &&
         isOptStr(data, 'deliveryStaffName', 120) &&
@@ -461,12 +488,29 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(userId) && request.auth.uid == userId &&
-        isValidAdmin(incoming()) && incoming().email == 'subhankarbehera4072@gmail.com' &&
+        isValidAdmin(incoming()) && incoming().email.lower() == request.auth.token.email.lower() &&
         incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(userId) && request.auth.uid == userId &&
-        isValidAdmin(incoming()) && incoming().email == 'subhankarbehera4072@gmail.com' &&
+        isValidAdmin(incoming()) && incoming().email.lower() == request.auth.token.email.lower() &&
         incoming().createdAt == existing().createdAt;
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isPrimaryOwner() && isValidId(userId);
+    }
+
+    match /adminEmails/{emailKey} {
+      allow get: if isVerified() && isValidEmailId(emailKey) && (
+        isAdmin() ||
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isAdmin();
+      allow create: if isPrimaryOwner() && isValidEmailId(emailKey) && isValidAdminEmailGrant(incoming()) &&
+        incoming().email == emailKey &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPrimaryOwner() && isValidEmailId(emailKey) && isValidAdminEmailGrant(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isPrimaryOwner() && isValidEmailId(emailKey);
     }
 
     match /users/{userId} {
@@ -474,7 +518,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isVerified() && isValidId(userId) && isValidUser(incoming()) &&
         incoming().uid == userId &&
-        (incoming().role != 'admin' || incoming().email == 'subhankarbehera4072@gmail.com') &&
+        (incoming().role != 'admin' || isAdmin()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
@@ -482,7 +526,7 @@ service cloud.firestore {
         );
       allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) &&
         incoming().uid == existing().uid &&
-        (incoming().role != 'admin' || incoming().email == 'subhankarbehera4072@gmail.com') &&
+        (incoming().role != 'admin' || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||

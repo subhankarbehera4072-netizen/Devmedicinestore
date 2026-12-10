@@ -20,6 +20,7 @@ import {
   Receipt,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Stethoscope,
   TrendingUp,
@@ -44,6 +45,7 @@ import {
 } from '../../lib/utils';
 import {
   ASSETS,
+  type AdminEmailGrant,
   type AppNotification,
   type Appointment,
   type Batch,
@@ -64,6 +66,7 @@ import { AdminOperations } from './AdminOperations';
 import { AdminInventorySupply } from './AdminInventorySupply';
 import { AdminFinanceSettings } from './AdminFinanceSettings';
 import { AdminStoreMedia } from './AdminStoreMedia';
+import { AdminAccessManager } from './AdminAccessManager';
 
 export type AdminSection =
   | 'dashboard'
@@ -92,9 +95,11 @@ export type AdminSection =
   | 'income_reports'
   | 'sales_reports'
   | 'store_media'
+  | 'admin_users'
   | 'settings';
 
 interface AdminPanelProps {
+  initialSection?: AdminSection;
   onBackToStore: () => void;
 }
 
@@ -154,16 +159,18 @@ const NAV_GROUPS: Array<{
     group: 'Configuration',
     items: [
       { id: 'store_media', label: 'Photos, Gallery & Location', icon: ImageIcon },
+      { id: 'admin_users', label: 'Admin Accounts', icon: ShieldCheck },
       { id: 'settings', label: 'Settings', icon: Settings },
     ],
   },
 ];
 
-export function AdminPanel({ onBackToStore }: AdminPanelProps) {
+export function AdminPanel({ initialSection = 'dashboard', onBackToStore }: AdminPanelProps) {
   const {
     user,
     profile,
     isAdmin,
+    isPrimaryOwner,
     settings,
     categories,
     medicines,
@@ -177,7 +184,7 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
     logout,
   } = useApp();
 
-  const [section, setSection] = useState<AdminSection>('dashboard');
+  const [section, setSection] = useState<AdminSection>(initialSection);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<AppNotification | null>(null);
@@ -199,6 +206,7 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
   const [bills, setBills] = useState<Bill[]>([]);
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [adminEmails, setAdminEmails] = useState<AdminEmailGrant[]>([]);
 
   const refreshAllAdminData = useCallback(async () => {
     if (!user || !isAdmin) return;
@@ -218,6 +226,7 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
         billsList,
         payList,
         expList,
+        adminEmailList,
       ] = await Promise.all([
         listCollection<Appointment>('appointments', 150).catch(() => []),
         listCollection<Order>('orders', 150).catch(() => []),
@@ -231,6 +240,7 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
         listCollection<Bill>('bills', 150).catch(() => []),
         listCollection<PaymentRequest>('paymentRequests', 150).catch(() => []),
         listCollection<Expense>('expenses', 150).catch(() => []),
+        listCollection<AdminEmailGrant>('adminEmails', 100).catch(() => []),
       ]);
       setAppointments(appts.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
       setOrders(ords.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
@@ -244,6 +254,9 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
       setBills(billsList.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
       setPayments(payList.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
       setExpenses(expList.sort((a, b) => b.expenseDate.localeCompare(a.expenseDate)));
+      setAdminEmails(
+        adminEmailList.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
+      );
     } finally {
       setLoading(false);
     }
@@ -376,9 +389,9 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-7 text-center space-y-4">
-          <h1 className="text-xl font-bold text-slate-900">Owner Admin Access Only</h1>
+          <h1 className="text-xl font-bold text-slate-900">Admin Access Only</h1>
           <p className="text-sm text-slate-600">
-            Signed in as <strong>{user.email}</strong>. Only the sole authorized store owner can access the Admin Panel.
+            Signed in as <strong>{user.email}</strong>. Only the store owner or an invited admin account can access the Admin Panel.
           </p>
           <div className="flex justify-center gap-3 pt-2">
             <button
@@ -899,6 +912,15 @@ export function AdminPanel({ onBackToStore }: AdminPanelProps) {
             <AdminStoreMedia
               settings={settings}
               galleryPhotos={galleryPhotos}
+              onRefresh={refreshAllAdminData}
+            />
+          ) : null}
+
+          {section === 'admin_users' ? (
+            <AdminAccessManager
+              adminEmails={adminEmails}
+              isPrimaryOwner={isPrimaryOwner}
+              currentUserEmail={user.email || ''}
               onRefresh={refreshAllAdminData}
             />
           ) : null}

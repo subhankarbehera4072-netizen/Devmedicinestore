@@ -266,6 +266,20 @@ export function AdminOperations({
                         <p className="text-xs text-slate-600 uppercase">
                           {ord.paymentMethod} · Payment: <strong>{ord.paymentStatus}</strong>
                         </p>
+                        {ord.upiPayerName || ord.utrNumber ? (
+                          <div className="mt-1.5 inline-flex flex-wrap justify-end gap-1.5 text-[11px]">
+                            {ord.upiPayerName ? (
+                              <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded font-medium">
+                                Paid By: {ord.upiPayerName}
+                              </span>
+                            ) : null}
+                            {ord.utrNumber ? (
+                              <span className="px-2 py-0.5 bg-slate-100 border border-slate-300 text-slate-900 rounded font-mono-num font-semibold">
+                                UTR: {ord.utrNumber}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
                         {ord.requiresPrescription ? (
                           <p className={`text-xs font-semibold ${rxBlocked ? 'text-amber-700' : 'text-emerald-700'}`}>
                             Rx: {ord.prescriptionStatus.replace('_', ' ')}

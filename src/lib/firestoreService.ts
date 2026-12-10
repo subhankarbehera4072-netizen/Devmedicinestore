@@ -15,7 +15,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { BOOTSTRAPPED_ADMIN_EMAIL, db, handleFirestoreError, OperationType, storage } from './firebase';
 import { ASSETS } from '../types';
 import type {
   Appointment,
@@ -118,6 +118,86 @@ export async function loadStoreSettings(): Promise<StoreSettings | null> {
     return snap.exists() ? (snap.data() as StoreSettings) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'storeSettings/main');
+  }
+}
+
+const ADMIN_EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+
+export async function checkIsAuthorizedAdminEmail(rawEmail: string): Promise<boolean> {
+  const emailKey = rawEmail.trim().toLowerCase();
+  if (!emailKey) return false;
+  if (emailKey === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    return true;
+  }
+  if (!ADMIN_EMAIL_REGEX.test(emailKey)) {
+    return false;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'adminEmails', emailKey));
+    if (!snap.exists()) return false;
+    const data = snap.data() as { active?: boolean };
+    return data.active === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function addDelegatedAdminEmail(params: {
+  email: string;
+  name: string;
+  addedBy: string;
+}): Promise<void> {
+  const emailKey = params.email.trim().toLowerCase();
+  if (!ADMIN_EMAIL_REGEX.test(emailKey) || emailKey.length > 160) {
+    throw new Error('Please enter a valid email address (for example: pharmacist@gmail.com).');
+  }
+  if (emailKey === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('This email is already the permanent Primary Store Owner.');
+  }
+  const cleanName = cleanStr(params.name, 120) || emailKey.split('@')[0] || 'Store Admin';
+  const cleanAddedBy = cleanStr(params.addedBy || BOOTSTRAPPED_ADMIN_EMAIL, 160);
+  const refDoc = doc(db, 'adminEmails', emailKey);
+  try {
+    const existing = await getDoc(refDoc);
+    if (existing.exists()) {
+      await updateDoc(refDoc, {
+        name: cleanName,
+        active: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(refDoc, {
+        email: emailKey,
+        name: cleanName,
+        addedBy: cleanAddedBy,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `adminEmails/${emailKey}`);
+  }
+}
+
+export async function toggleDelegatedAdminEmail(emailKey: string, active: boolean): Promise<void> {
+  const normalized = emailKey.trim().toLowerCase();
+  try {
+    await updateDoc(doc(db, 'adminEmails', normalized), {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `adminEmails/${normalized}`);
+  }
+}
+
+export async function removeDelegatedAdminEmail(emailKey: string): Promise<void> {
+  const normalized = emailKey.trim().toLowerCase();
+  try {
+    await deleteDoc(doc(db, 'adminEmails', normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `adminEmails/${normalized}`);
   }
 }
 
@@ -742,6 +822,8 @@ export async function createCustomerOrder(params: {
   requiresPrescription: boolean;
   prescriptionId?: string;
   paymentMethod: 'upi' | 'cod';
+  upiPayerName?: string;
+  utrNumber?: string;
   settings: StoreSettings;
 }): Promise<{
   orderId: string;
@@ -749,10 +831,17 @@ export async function createCustomerOrder(params: {
   paymentRequestId?: string;
   upiIntentUrl?: string;
   gatewayOrderId?: string;
+  upiPayerName?: string;
+  utrNumber?: string;
 }> {
   const orderRef = doc(collection(db, 'orders'));
   const notifRef = doc(collection(db, 'notifications'));
   const orderNumber = generateCode('ORD');
+  const cleanPayerName = params.paymentMethod === 'upi' ? cleanStr(params.upiPayerName, 120) : '';
+  const cleanUtr =
+    params.paymentMethod === 'upi'
+      ? cleanStr((params.utrNumber || '').replace(/\s+/g, '').toUpperCase(), 64)
+      : '';
   let paymentRequestId: string | undefined;
   let upiIntentUrl: string | undefined;
   let gatewayOrderId: string | undefined;
@@ -821,6 +910,8 @@ export async function createCustomerOrder(params: {
         updatedAt: serverTimestamp(),
       };
       if (params.prescriptionId) orderPayload.prescriptionId = params.prescriptionId;
+      if (cleanPayerName) orderPayload.upiPayerName = cleanPayerName;
+      if (cleanUtr) orderPayload.utrNumber = cleanUtr;
 
       const payPayload: Record<string, unknown> = {
         referenceType: 'order',
@@ -834,10 +925,15 @@ export async function createCustomerOrder(params: {
         upiIntentUrl: cleanStr(upiIntentUrl, 600),
         status: 'pending',
         verifiedByWebhook: false,
-        notes: `Order ${orderNumber}`,
+        notes: cleanStr(
+          `Order ${orderNumber}${cleanPayerName ? ` | Payer: ${cleanPayerName}` : ''}`,
+          300
+        ),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (cleanPayerName) payPayload.upiPayerName = cleanPayerName;
+      if (cleanUtr) payPayload.utrNumber = cleanUtr;
       if (gatewayOrderId) payPayload.gatewayOrderId = cleanStr(gatewayOrderId, 128);
 
       batch.set(orderRef, orderPayload);
@@ -858,17 +954,32 @@ export async function createCustomerOrder(params: {
         updatedAt: serverTimestamp(),
       });
       batch.set(payRef, payPayload);
+      const upiProofSuffix =
+        cleanPayerName || cleanUtr
+          ? `${cleanPayerName ? ` · Payer: ${cleanPayerName}` : ''}${cleanUtr ? ` · UTR: ${cleanUtr}` : ''}`
+          : '';
       batch.set(notifRef, {
         type: 'order',
         title: `New Order ${orderNumber}`,
-        message: `${cleanStr(params.customerName, 80)} placed an order of Rs.${params.totalAmount.toFixed(2)} (UPI - Pending Verification).`,
+        message: cleanStr(
+          `${cleanStr(params.customerName, 60)} placed an order of Rs.${params.totalAmount.toFixed(2)} (UPI${upiProofSuffix}).`,
+          400
+        ),
         referenceId: orderRef.id,
         customerUid: params.customerUid,
         read: false,
         createdAt: serverTimestamp(),
       });
       await batch.commit();
-      return { orderId: orderRef.id, orderNumber, paymentRequestId, upiIntentUrl, gatewayOrderId };
+      return {
+        orderId: orderRef.id,
+        orderNumber,
+        paymentRequestId,
+        upiIntentUrl,
+        gatewayOrderId,
+        upiPayerName: cleanPayerName || undefined,
+        utrNumber: cleanUtr || undefined,
+      };
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `orders/${orderRef.id}`);
     }

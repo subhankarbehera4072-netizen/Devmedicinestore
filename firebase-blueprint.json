@@ -11,6 +11,20 @@
       },
       "required": ["email", "name", "createdAt"]
     },
+    "AdminEmailGrant": {
+      "title": "AdminEmailGrant",
+      "description": "Delegated admin access grant keyed by normalized lowercase email address.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "addedBy", "active", "createdAt", "updatedAt"]
+    },
     "UserProfile": {
       "title": "UserProfile",
       "description": "Customer, delivery staff, or admin profile.",
@@ -219,6 +233,8 @@
         "paymentMethod": { "type": "string", "enum": ["upi", "cod"] },
         "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "cancelled"] },
         "paymentRequestId": { "type": "string", "maxLength": 128 },
+        "upiPayerName": { "type": "string", "maxLength": 120 },
+        "utrNumber": { "type": "string", "maxLength": 64 },
         "orderStatus": { "type": "string", "enum": ["placed", "awaiting_rx_review", "confirmed", "packed", "assigned", "out_for_delivery", "delivered", "cancelled"] },
         "deliveryStaffUid": { "type": "string", "maxLength": 128 },
         "deliveryStaffName": { "type": "string", "maxLength": 120 },
@@ -461,6 +477,7 @@
   },
   "firestore": {
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Authorized admin accounts." },
+    "/adminEmails/{emailKey}": { "schema": { "$ref": "#/entities/AdminEmailGrant" }, "description": "Owner-managed email allowlist granting Admin Panel access." },
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles with strict PII access." },
     "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Medicine categories." },
     "/medicines/{medicineId}": { "schema": { "$ref": "#/entities/Medicine" }, "description": "Medicines catalog." },

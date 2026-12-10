@@ -27,7 +27,12 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { createTranslator } from '../lib/i18n';
-import { listCollection, loadStoreSettings, saveStoreSettings } from '../lib/firestoreService';
+import {
+  checkIsAuthorizedAdminEmail,
+  listCollection,
+  loadStoreSettings,
+  saveStoreSettings,
+} from '../lib/firestoreService';
 import { DEFAULT_STORE_SETTINGS, normalizeStoreSettings } from '../lib/utils';
 import {
   resolveBundledAsset,
@@ -54,6 +59,7 @@ interface AppContextValue {
   user: User | null;
   profile: UserProfile | null;
   isAdmin: boolean;
+  isPrimaryOwner: boolean;
   isDelivery: boolean;
   lang: Language;
   setLang: (lang: Language) => void;
@@ -90,6 +96,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isPrimaryOwner, setIsPrimaryOwner] = useState(false);
   const [isDelivery, setIsDelivery] = useState(false);
   const [lang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_STORAGE_KEY);
@@ -199,13 +206,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!firebaseUser) {
       setProfile(null);
       setIsAdmin(false);
+      setIsPrimaryOwner(false);
       setIsDelivery(false);
       return;
     }
 
-    const emailLower = (firebaseUser.email || '').toLowerCase();
-    const adminFlag =
+    const emailLower = (firebaseUser.email || '').trim().toLowerCase();
+    const primaryOwnerFlag =
       firebaseUser.emailVerified && emailLower === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    const adminFlag =
+      primaryOwnerFlag ||
+      (firebaseUser.emailVerified && Boolean(emailLower)
+        ? await checkIsAuthorizedAdminEmail(emailLower)
+        : false);
 
     let loadedProfile: UserProfile | null = null;
     try {
@@ -253,6 +266,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     setProfile(loadedProfile);
+    setIsPrimaryOwner(primaryOwnerFlag);
     setIsAdmin(adminFlag);
     setIsDelivery(adminFlag || (loadedProfile?.role === 'delivery' && loadedProfile?.active === true));
   }, []);
@@ -363,6 +377,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     user,
     profile,
     isAdmin,
+    isPrimaryOwner,
     isDelivery,
     lang,
     setLang,

@@ -8,21 +8,30 @@ import { DeliveryPortal } from './components/DeliveryPortal';
 type PortalMode = 'storefront' | 'admin' | 'delivery';
 
 function AppShell() {
+  const [adminInitialSection, setAdminInitialSection] = useState<'dashboard' | 'store_media'>('dashboard');
   const [portal, setPortal] = useState<PortalMode>(() => {
     const hash = window.location.hash.replace('#', '');
-    if (hash === 'admin') return 'admin';
+    if (hash === 'admin' || hash.startsWith('admin:')) return 'admin';
     if (hash === 'delivery') return 'delivery';
     return 'storefront';
   });
 
-  const switchPortal = (next: PortalMode) => {
+  const switchPortal = (next: PortalMode, section: 'dashboard' | 'store_media' = 'dashboard') => {
+    if (next === 'admin') {
+      setAdminInitialSection(section);
+    }
     setPortal(next);
     window.location.hash = next === 'storefront' ? '' : next;
     window.scrollTo({ top: 0 });
   };
 
   if (portal === 'admin') {
-    return <AdminPanel onBackToStore={() => switchPortal('storefront')} />;
+    return (
+      <AdminPanel
+        initialSection={adminInitialSection}
+        onBackToStore={() => switchPortal('storefront')}
+      />
+    );
   }
 
   if (portal === 'delivery') {
@@ -31,7 +40,7 @@ function AppShell() {
 
   return (
     <CustomerStorefront
-      onSwitchToAdmin={() => switchPortal('admin')}
+      onSwitchToAdmin={(section) => switchPortal('admin', section || 'dashboard')}
       onSwitchToDelivery={() => switchPortal('delivery')}
     />
   );

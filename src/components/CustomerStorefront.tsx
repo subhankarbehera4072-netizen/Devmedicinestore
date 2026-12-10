@@ -40,16 +40,20 @@ import {
 import {
   bookDoctorAppointmentAtomic,
   createCustomerOrder,
+  createDocument,
   listScopedCollection,
   lookupOrderTracking,
+  removeDocument,
   requestAppointmentCancellation,
   submitPrescriptionRecord,
   updateDocument,
   uploadPrescriptionFile,
+  uploadStorePhoto,
   type BookAppointmentResult,
 } from '../lib/firestoreService';
 import {
   buildUpiIntentUrl,
+  cleanStr,
   formatINR,
   formatTimestamp,
   generateQrDataUrl,
@@ -88,7 +92,7 @@ type StoreView =
   | 'auth';
 
 interface CustomerStorefrontProps {
-  onSwitchToAdmin: () => void;
+  onSwitchToAdmin: (section?: 'dashboard' | 'store_media') => void;
   onSwitchToDelivery: () => void;
 }
 
@@ -130,6 +134,13 @@ export function CustomerStorefront({
   const [doctorTab, setDoctorTab] = useState<'today' | 'upcoming' | 'all'>('today');
   const [galleryFilter, setGalleryFilter] = useState<'all' | GalleryCategory>('all');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [showGalleryUploader, setShowGalleryUploader] = useState(false);
+  const [newGalleryTitle, setNewGalleryTitle] = useState('');
+  const [newGalleryCaption, setNewGalleryCaption] = useState('');
+  const [newGalleryCategory, setNewGalleryCategory] = useState<GalleryCategory>('storefront');
+  const [galleryUploadBusy, setGalleryUploadBusy] = useState(false);
+  const [galleryFeedback, setGalleryFeedback] = useState('');
+  const [galleryError, setGalleryError] = useState('');
 
   const visibleGalleryPhotos = useMemo(
     () => galleryPhotos.filter((p) => p.active !== false),
@@ -194,6 +205,10 @@ export function CustomerStorefront({
   const [checkoutCity, setCheckoutCity] = useState('Bahanaga');
   const [checkoutPincode, setCheckoutPincode] = useState('756042');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cod'>('upi');
+  const [orderUpiPayerName, setOrderUpiPayerName] = useState('');
+  const [orderUtrNumber, setOrderUtrNumber] = useState('');
+  const [orderQrDataUrl, setOrderQrDataUrl] = useState('');
+  const [orderUpiIdCopied, setOrderUpiIdCopied] = useState(false);
   const [selectedRxId, setSelectedRxId] = useState('');
   const [checkoutRxFile, setCheckoutRxFile] = useState<File | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -206,6 +221,8 @@ export function CustomerStorefront({
     paymentRequestId?: string;
     upiIntentUrl?: string;
     gatewayOrderId?: string;
+    upiPayerName?: string;
+    utrNumber?: string;
     requiresPrescription: boolean;
   } | null>(null);
 
@@ -466,6 +483,16 @@ export function CustomerStorefront({
     navigate('medicine_detail');
   };
 
+  const getScheduleDisplayTime = (sched: DoctorSchedule): string => {
+    if (sched.timeSlots && sched.timeSlots.length === 1 && sched.timeSlots[0]?.trim()) {
+      return sched.timeSlots[0].trim();
+    }
+    if (sched.startTime && sched.endTime && sched.startTime !== sched.endTime) {
+      return `${sched.startTime} - ${sched.endTime}`;
+    }
+    return sched.startTime || sched.timeSlots?.[0] || 'Visiting Hours';
+  };
+
   const openDoctorDetail = (docItem: Doctor, initialSchedule?: DoctorSchedule) => {
     setSelectedDoctor(docItem);
     setBookingResult(null);
@@ -478,7 +505,7 @@ export function CustomerStorefront({
     );
     const chosen = initialSchedule || docScheds[0];
     setSelectedScheduleId(chosen?.id || '');
-    setSelectedSlot(chosen?.timeSlots?.[0] || '');
+    setSelectedSlot(chosen ? getScheduleDisplayTime(chosen) : '');
     setUpiPayerName('');
     setUpiUtrNumber('');
     navigate('doctor_detail');
@@ -511,6 +538,33 @@ export function CustomerStorefront({
     };
   }, [bookingStep, appointmentPaymentMethod, step2UpiIntentUrl]);
 
+  const orderUpiIntentUrl = useMemo(() => {
+    if (cartSummary.totalAmount <= 0 || !settings.upiId) return '';
+    return buildUpiIntentUrl({
+      upiId: settings.upiId,
+      merchantName: settings.upiMerchantName || settings.storeName,
+      amount: cartSummary.totalAmount,
+      note: `Medicine Order - ${settings.storeName}`,
+      txRef: `ORD${Date.now().toString().slice(-8)}`,
+    });
+  }, [cartSummary.totalAmount, settings.upiId, settings.upiMerchantName, settings.storeName]);
+
+  useEffect(() => {
+    let active = true;
+    if (view === 'cart' && paymentMethod === 'upi' && orderUpiIntentUrl) {
+      generateQrDataUrl(orderUpiIntentUrl)
+        .then((url) => {
+          if (active) setOrderQrDataUrl(url);
+        })
+        .catch(() => {
+          if (active) setOrderQrDataUrl('');
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [view, paymentMethod, orderUpiIntentUrl]);
+
   const handleProceedToAppointmentPayment = (e: React.FormEvent) => {
     e.preventDefault();
     setBookingError('');
@@ -520,10 +574,7 @@ export function CustomerStorefront({
       setBookingError('Please select an available visiting date.');
       return;
     }
-    if (!selectedSlot) {
-      setBookingError('Please select a time slot.');
-      return;
-    }
+    setSelectedSlot(getScheduleDisplayTime(sched));
     if (!patientName.trim() || patientPhone.replace(/\D/g, '').length < 10) {
       setBookingError('Please provide patient name and a valid 10-digit mobile number.');
       return;
@@ -587,6 +638,67 @@ export function CustomerStorefront({
     }
   };
 
+  const handleQuickGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setGalleryUploadBusy(true);
+    setGalleryError('');
+    setGalleryFeedback('');
+    try {
+      let baseOrder = galleryPhotos.length + 1;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const uploaded = await uploadStorePhoto(file, 'gallery');
+        const inferredTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        const title =
+          i === 0 && newGalleryTitle.trim()
+            ? newGalleryTitle.trim()
+            : inferredTitle
+              ? inferredTitle.slice(0, 80)
+              : `${settings.storeName} Photo ${baseOrder}`;
+
+        await createDocument('galleryPhotos', {
+          title: cleanStr(title, 140),
+          caption: cleanStr(i === 0 ? newGalleryCaption : '', 400),
+          category: newGalleryCategory,
+          imageUrl: cleanStr(uploaded.imageUrl, 350000),
+          sortOrder: Math.min(10000, baseOrder),
+          active: true,
+        });
+        baseOrder += 1;
+      }
+      setNewGalleryTitle('');
+      setNewGalleryCaption('');
+      setShowGalleryUploader(false);
+      setGalleryFeedback(
+        files.length > 1
+          ? `${files.length} photos added to Store Gallery and live for all visitors.`
+          : 'Photo added to Store Gallery and live for all visitors.'
+      );
+      setTimeout(() => setGalleryFeedback(''), 5000);
+      await refreshCatalog();
+    } catch (err) {
+      setGalleryError(err instanceof Error ? err.message : 'Unable to upload photo to gallery.');
+    } finally {
+      setGalleryUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleQuickGalleryDelete = async (photoId: string) => {
+    setGalleryError('');
+    setGalleryFeedback('');
+    try {
+      await removeDocument('galleryPhotos', photoId);
+      setLightboxIndex(null);
+      setGalleryFeedback('Photo removed from Store Gallery.');
+      setTimeout(() => setGalleryFeedback(''), 4000);
+      await refreshCatalog();
+    } catch (err) {
+      setGalleryError(err instanceof Error ? err.message : 'Unable to delete photo.');
+    }
+  };
+
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingError('');
@@ -596,10 +708,7 @@ export function CustomerStorefront({
       setBookingError('Please select an available visiting date.');
       return;
     }
-    if (!selectedSlot) {
-      setBookingError('Please select a time slot.');
-      return;
-    }
+    const effectiveTimeSlot = getScheduleDisplayTime(sched);
     if (!patientName.trim() || patientPhone.replace(/\D/g, '').length < 10) {
       setBookingError('Please provide patient name and a valid 10-digit mobile number.');
       return;
@@ -629,7 +738,7 @@ export function CustomerStorefront({
       const result = await bookDoctorAppointmentAtomic({
         doctor: selectedDoctor,
         schedule: sched,
-        timeSlot: selectedSlot,
+        timeSlot: effectiveTimeSlot,
         patientUid,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
@@ -742,6 +851,23 @@ export function CustomerStorefront({
       return;
     }
 
+    const cleanOrderPayer = orderUpiPayerName.trim();
+    const cleanOrderUtr = orderUtrNumber.replace(/\s+/g, '').toUpperCase();
+    if (paymentMethod === 'upi') {
+      if (cleanOrderPayer.length < 2) {
+        setCheckoutError(
+          'Please enter the Account Holder / Payer Name (jis bank account / naam se paisa bheja hai).'
+        );
+        return;
+      }
+      if (!/^[A-Z0-9]{6,40}$/.test(cleanOrderUtr)) {
+        setCheckoutError(
+          'Please enter a valid UTR / Transaction Reference Number (e.g., 12-digit UTR from PhonePe, GPay, or Paytm).'
+        );
+        return;
+      }
+    }
+
     setCheckoutBusy(true);
     try {
       if (cartSummary.requiresPrescription && !prescriptionId && checkoutRxFile) {
@@ -780,6 +906,8 @@ export function CustomerStorefront({
         requiresPrescription: cartSummary.requiresPrescription,
         prescriptionId: prescriptionId || undefined,
         paymentMethod,
+        upiPayerName: paymentMethod === 'upi' ? cleanOrderPayer : undefined,
+        utrNumber: paymentMethod === 'upi' ? cleanOrderUtr : undefined,
         settings,
       });
 
@@ -791,6 +919,8 @@ export function CustomerStorefront({
       });
       clearCart();
       setCheckoutRxFile(null);
+      setOrderUpiPayerName('');
+      setOrderUtrNumber('');
       await loadCustomerRecords();
     } catch (err) {
       setCheckoutError(err instanceof Error ? err.message : 'Order could not be placed.');
@@ -931,7 +1061,7 @@ export function CustomerStorefront({
                 <span className="text-slate-600">|</span>
                 <button
                   type="button"
-                  onClick={onSwitchToAdmin}
+                  onClick={() => onSwitchToAdmin()}
                   className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   {t('adminPanel')}
@@ -1220,7 +1350,7 @@ export function CustomerStorefront({
                   {isAdmin ? (
                     <button
                       type="button"
-                      onClick={onSwitchToAdmin}
+                      onClick={() => onSwitchToAdmin()}
                       className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
                     >
                       Open Admin Panel to Add Medicines
@@ -1276,9 +1406,6 @@ export function CustomerStorefront({
                         schedules.find(
                           (s) => s.doctorId === docItem.id && s.status === 'scheduled' && s.visitDate >= today
                         );
-                      const tokensLeft = nextSched
-                        ? Math.max(0, nextSched.maxTokens - nextSched.bookedTokens)
-                        : 0;
                       const displayVisitDate = resolveDoctorVisitDate(docItem);
                       return (
                         <div
@@ -1297,9 +1424,8 @@ export function CustomerStorefront({
                                 {t('consultationFee')}: {formatINR(docItem.consultationFee)}
                               </span>
                               {nextSched ? (
-                                <span>
-                                  {nextSched.visitDate === today ? 'Today' : nextSched.visitDate} · {nextSched.startTime} – {nextSched.endTime} ·{' '}
-                                  <strong className="font-mono-num text-emerald-700">{tokensLeft} {t('tokensLeft')}</strong>
+                                <span className="font-medium text-emerald-800">
+                                  {nextSched.visitDate === today ? 'Today' : nextSched.visitDate} · {getScheduleDisplayTime(nextSched)}
                                 </span>
                               ) : displayVisitDate ? (
                                 <span className="font-mono-num font-medium text-emerald-700">
@@ -1700,7 +1826,7 @@ export function CustomerStorefront({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {list.map((sched) => {
                       const docObj = doctorMap.get(sched.doctorId);
-                      const remaining = Math.max(0, sched.maxTokens - sched.bookedTokens);
+                      const isFull = sched.bookedTokens >= sched.maxTokens;
                       return (
                         <div
                           key={sched.id}
@@ -1720,24 +1846,21 @@ export function CustomerStorefront({
                                 <span className="font-mono-num">{sched.visitDate}</span>
                                 <span>·</span>
                                 <Clock className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{sched.startTime} – {sched.endTime}</span>
+                                <span className="font-medium text-slate-800">{getScheduleDisplayTime(sched)}</span>
                               </p>
                               <p className="font-mono-num">
-                                Fee: <strong className="text-slate-900">{formatINR(docObj?.consultationFee || 0)}</strong> ·{' '}
-                                <strong className={remaining > 0 ? 'text-emerald-700' : 'text-red-700'}>
-                                  {remaining} / {sched.maxTokens} {t('tokensLeft')}
-                                </strong>
+                                Fee: <strong className="text-slate-900">{formatINR(docObj?.consultationFee || 0)}</strong>
                               </p>
                             </div>
 
                             <div className="mt-4">
                               <button
                                 type="button"
-                                disabled={!docObj || remaining === 0}
+                                disabled={!docObj || isFull}
                                 onClick={() => docObj && openDoctorDetail(docObj, sched)}
                                 className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors disabled:bg-slate-200 disabled:text-slate-500"
                               >
-                                {remaining === 0 ? 'Tokens Full' : t('bookAppointment')}
+                                {isFull ? 'Bookings Closed' : t('bookAppointment')}
                               </button>
                             </div>
                           </div>
@@ -2063,18 +2186,20 @@ export function CustomerStorefront({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-2">Select Visiting Date</label>
+                          <label className="block text-xs font-semibold text-slate-700 mb-2">
+                            Select Visiting Date & Time
+                          </label>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             {docSchedules.map((sc) => {
-                              const left = Math.max(0, sc.maxTokens - sc.bookedTokens);
                               const isSel = activeSched.id === sc.id;
+                              const visitTimeLabel = getScheduleDisplayTime(sc);
                               return (
                                 <button
                                   key={sc.id}
                                   type="button"
                                   onClick={() => {
                                     setSelectedScheduleId(sc.id);
-                                    setSelectedSlot(sc.timeSlots[0] || '');
+                                    setSelectedSlot(visitTimeLabel);
                                   }}
                                   className={`p-3 text-left rounded-lg border transition-colors ${
                                     isSel
@@ -2085,32 +2210,13 @@ export function CustomerStorefront({
                                   <p className="text-sm font-semibold text-slate-900 font-mono-num">
                                     {sc.visitDate === today ? `Today (${sc.visitDate})` : sc.visitDate}
                                   </p>
-                                  <p className="text-xs text-slate-600 mt-0.5">
-                                    {sc.startTime} – {sc.endTime} · {left} {t('tokensLeft')}
+                                  <p className="text-xs text-emerald-800 font-medium mt-0.5 flex items-center gap-1">
+                                    <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                    <span>{visitTimeLabel}</span>
                                   </p>
                                 </button>
                               );
                             })}
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-2">{t('availableSlots')}</label>
-                          <div className="flex flex-wrap gap-2">
-                            {activeSched.timeSlots.map((slot) => (
-                              <button
-                                key={slot}
-                                type="button"
-                                onClick={() => setSelectedSlot(slot)}
-                                className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
-                                  selectedSlot === slot
-                                    ? 'bg-emerald-700 text-white border-emerald-700'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                                }`}
-                              >
-                                {slot}
-                              </button>
-                            ))}
                           </div>
                         </div>
 
@@ -2574,7 +2680,22 @@ export function CustomerStorefront({
                   </div>
                 </div>
 
-                {orderSuccess.paymentMethod === 'upi' &&
+                {orderSuccess.paymentMethod === 'upi' && orderSuccess.utrNumber ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                    <div className="text-xs text-emerald-950 space-y-1">
+                      <p className="font-bold text-sm">UPI Payment Proof Submitted</p>
+                      <p>
+                        Account Holder / Paid By:{' '}
+                        <strong>{orderSuccess.upiPayerName || checkoutName}</strong> · UTR / Ref No:{' '}
+                        <strong className="font-mono-num">{orderSuccess.utrNumber}</strong>
+                      </p>
+                      <p className="text-emerald-800">
+                        Amount {formatINR(orderSuccess.totalAmount)} sent to {settings.upiId}. Our pharmacy admin will match this UTR in bank records and confirm dispatch shortly.
+                      </p>
+                    </div>
+                  </div>
+                ) : orderSuccess.paymentMethod === 'upi' &&
                 orderSuccess.paymentRequestId &&
                 orderSuccess.upiIntentUrl ? (
                   <UpiPaymentPanel
@@ -2785,6 +2906,92 @@ export function CustomerStorefront({
                         </span>
                       </button>
                     </div>
+
+                    {paymentMethod === 'upi' ? (
+                      <div className="mt-3 p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-3.5">
+                        <div className="flex flex-col sm:flex-row items-center gap-3.5 pb-3.5 border-b border-emerald-200/80">
+                          <div className="w-28 h-28 bg-white border border-slate-200 rounded-lg p-1.5 flex items-center justify-center shrink-0">
+                            {orderQrDataUrl ? (
+                              <img
+                                src={orderQrDataUrl}
+                                alt="Scan UPI QR Code"
+                                className="w-full h-full object-contain"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Loading QR...</span>
+                            )}
+                          </div>
+                          <div className="flex-1 space-y-1.5 text-center sm:text-left min-w-0">
+                            <p className="text-xs font-bold text-slate-900">
+                              1. Pay {formatINR(cartSummary.totalAmount)} via UPI
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Scan QR or pay to our UPI ID using PhonePe, Google Pay, or Paytm:
+                            </p>
+                            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                              <code className="px-2 py-1 bg-white border border-slate-200 rounded text-[11px] font-mono font-semibold text-slate-900 truncate max-w-full">
+                                {settings.upiId}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(settings.upiId).catch(() => {});
+                                  setOrderUpiIdCopied(true);
+                                  setTimeout(() => setOrderUpiIdCopied(false), 2000);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded"
+                              >
+                                <Copy className="w-3 h-3" />
+                                {orderUpiIdCopied ? 'Copied!' : 'Copy'}
+                              </button>
+                            </div>
+                            {orderUpiIntentUrl ? (
+                              <div className="pt-0.5">
+                                <a
+                                  href={orderUpiIntentUrl}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  Open GPay / PhonePe / Paytm
+                                </a>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <p className="text-xs font-bold text-slate-900">
+                            2. Enter Payment Proof to Confirm Order
+                          </p>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                              Account Holder / Payer Name (Jis bank account / naam se paisa bheja) *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={orderUpiPayerName}
+                              onChange={(e) => setOrderUpiPayerName(e.target.value)}
+                              placeholder="e.g., Rajesh Kumar (Bank / UPI Name)"
+                              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                              UTR / UPI Transaction Ref Number *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={orderUtrNumber}
+                              onChange={(e) => setOrderUtrNumber(e.target.value)}
+                              placeholder="e.g., 412345678901 (12-digit UTR)"
+                              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-mono-num uppercase focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
 
                   {checkoutError ? (
@@ -3073,7 +3280,7 @@ export function CustomerStorefront({
                     {isAdmin ? (
                       <button
                         type="button"
-                        onClick={onSwitchToAdmin}
+                        onClick={() => onSwitchToAdmin()}
                         className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
                       >
                         Open {t('adminPanel')}
@@ -3295,16 +3502,120 @@ export function CustomerStorefront({
                   Photos of {settings.storeName} — storefront, medicine counter, shelves, and doctor consultation room
                 </p>
               </div>
-              {isAdmin ? (
-                <button
-                  type="button"
-                  onClick={onSwitchToAdmin}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg self-start"
-                >
-                  Manage Photos in Admin
-                </button>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2 self-start">
+                {isAdmin ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowGalleryUploader((prev) => !prev);
+                        setGalleryError('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {showGalleryUploader ? 'Close Uploader' : 'Add Photo to Gallery'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSwitchToAdmin('store_media')}
+                      className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                    >
+                      Manage in Admin
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchToAdmin('store_media')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Owner: Add Photos
+                  </button>
+                )}
+              </div>
             </div>
+
+            {galleryFeedback ? (
+              <div className="p-3.5 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{galleryFeedback}</span>
+              </div>
+            ) : null}
+            {galleryError ? (
+              <div className="p-3.5 text-xs font-medium text-red-900 bg-red-50 border border-red-200 rounded-lg">
+                {galleryError}
+              </div>
+            ) : null}
+
+            {/* Inline Quick Gallery Uploader (Admin Only) */}
+            {isAdmin && showGalleryUploader ? (
+              <div className="bg-white border border-emerald-200 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Upload New Shop Photo(s) to Gallery</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Select 1 or multiple photos from your phone or computer gallery — they publish live immediately for all visitors.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Photo Title (Optional)</label>
+                    <input
+                      type="text"
+                      value={newGalleryTitle}
+                      onChange={(e) => setNewGalleryTitle(e.target.value)}
+                      placeholder="e.g., Front Counter View"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Category</label>
+                    <select
+                      value={newGalleryCategory}
+                      onChange={(e) => setNewGalleryCategory(e.target.value as GalleryCategory)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="storefront">Storefront / Outside</option>
+                      <option value="interior">Inside Store</option>
+                      <option value="medicines">Medicine Shelves</option>
+                      <option value="clinic">Doctor Clinic</option>
+                      <option value="team">Pharmacist & Team</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Caption / Note (Optional)</label>
+                    <input
+                      type="text"
+                      value={newGalleryCaption}
+                      onChange={(e) => setNewGalleryCaption(e.target.value)}
+                      placeholder="Short note about this photo"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <label className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>{galleryUploadBusy ? 'Uploading Photo(s)...' : 'Choose & Upload Photo(s) Now'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleQuickGalleryUpload}
+                      disabled={galleryUploadBusy}
+                      className="hidden"
+                    />
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    JPG, PNG, or WEBP · Auto-compressed for fast loading on mobile
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {(
@@ -3356,6 +3667,16 @@ export function CustomerStorefront({
                       ? 'More store photos will appear here as soon as the store admin uploads them.'
                       : 'No photos in this category yet. Select "All Photos" to view the rest of the gallery.'}
                   </p>
+                  {isAdmin && visibleGalleryPhotos.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowGalleryUploader(true)}
+                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Upload Your First Shop Photo
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ) : (
@@ -3377,11 +3698,23 @@ export function CustomerStorefront({
                         className="w-full h-full object-cover hover:scale-105 transition-transform duration-200"
                       />
                     </button>
-                    <div className="p-4 space-y-1">
-                      <p className="text-[11px] font-semibold text-emerald-700 capitalize">{photo.category}</p>
-                      <h3 className="text-sm font-bold text-slate-900">{photo.title}</h3>
-                      {photo.caption ? (
-                        <p className="text-xs text-slate-600 leading-relaxed">{photo.caption}</p>
+                    <div className="p-4 flex items-start justify-between gap-2">
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-[11px] font-semibold text-emerald-700 capitalize">{photo.category}</p>
+                        <h3 className="text-sm font-bold text-slate-900 truncate">{photo.title}</h3>
+                        {photo.caption ? (
+                          <p className="text-xs text-slate-600 leading-relaxed">{photo.caption}</p>
+                        ) : null}
+                      </div>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickGalleryDelete(photo.id)}
+                          title="Delete photo from gallery"
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       ) : null}
                     </div>
                   </article>
@@ -3605,7 +3938,7 @@ export function CustomerStorefront({
               <button type="button" onClick={onSwitchToDelivery} className="hover:text-emerald-700">
                 {t('deliveryPortal')}
               </button>
-              <button type="button" onClick={onSwitchToAdmin} className="hover:text-emerald-700">
+              <button type="button" onClick={() => onSwitchToAdmin()} className="hover:text-emerald-700">
                 {t('adminPanel')}
               </button>
             </div>

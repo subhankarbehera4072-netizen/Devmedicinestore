@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Lock, Mail, Truck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { auth, BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
+import { auth } from '../lib/firebase';
+import { checkIsAuthorizedAdminEmail } from '../lib/firestoreService';
 import { ASSETS } from '../types';
 
 interface AuthViewProps {
@@ -20,12 +21,15 @@ export function AuthView({ mode = 'customer', onBack, onSuccess }: AuthViewProps
   const verifyAdminAccess = async (): Promise<boolean> => {
     if (mode !== 'admin') return true;
     const current = auth.currentUser;
-    const isOwner =
+    const isAuthorized =
       Boolean(current?.emailVerified) &&
-      (current?.email || '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-    if (!isOwner) {
+      Boolean(current?.email) &&
+      (await checkIsAuthorizedAdminEmail(current?.email || ''));
+    if (!isAuthorized) {
       await logout();
-      setError('Access denied. Only the sole authorized store owner can sign in to the Admin Panel.');
+      setError(
+        'Access denied. Only the store owner or an invited admin email can sign in to the Admin Panel.'
+      );
       return false;
     }
     return true;
@@ -58,15 +62,6 @@ export function AuthView({ mode = 'customer', onBack, onSuccess }: AuthViewProps
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    if (
-      mode === 'admin' &&
-      email.trim().toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-    ) {
-      setError('Access denied. Only the sole authorized store owner can sign in to the Admin Panel.');
-      return;
-    }
-
     setLoading(true);
     try {
       await signInEmail(email, password);
@@ -118,14 +113,14 @@ export function AuthView({ mode = 'customer', onBack, onSuccess }: AuthViewProps
               {mode === 'delivery'
                 ? t('deliveryPortal')
                 : mode === 'admin'
-                ? 'Owner Admin Login'
+                ? 'Admin Panel Login'
                 : t('signIn')}
             </h1>
             <p className="text-xs text-slate-500">
               {mode === 'delivery'
                 ? 'Authorized delivery staff login for assigned orders'
                 : mode === 'admin'
-                ? 'Restricted to the sole authorized store owner account'
+                ? 'Authorized store owner & invited admin accounts'
                 : 'Dev Medicine Store Bahanaga'}
             </p>
           </div>
