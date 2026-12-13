@@ -128,6 +128,7 @@ export interface Doctor {
   bio?: string;
   photoUrl?: string;
   nextVisitDate?: string;
+  dailyVisit?: boolean;
   verified: boolean;
   active: boolean;
   createdAt?: Timestamp;
@@ -145,6 +146,7 @@ export interface DoctorSchedule {
   bookedTokens: number;
   timeSlots: string[];
   status: 'scheduled' | 'completed' | 'cancelled';
+  dailyVisit?: boolean;
   notes?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;

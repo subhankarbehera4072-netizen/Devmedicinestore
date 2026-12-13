@@ -170,7 +170,7 @@ service cloud.firestore {
 
     function isValidDoctor(data) {
       return data.keys().hasAll(['name', 'qualification', 'specialization', 'consultationFee', 'verified', 'active', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'qualification', 'specialization', 'registrationNo', 'experienceYears', 'consultationFee', 'bio', 'photoUrl', 'nextVisitDate', 'verified', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'qualification', 'specialization', 'registrationNo', 'experienceYears', 'consultationFee', 'bio', 'photoUrl', 'nextVisitDate', 'dailyVisit', 'verified', 'active', 'createdAt', 'updatedAt']) &&
         isValidStr(data.name, 1, 120) &&
         isValidStr(data.qualification, 1, 160) &&
         isValidStr(data.specialization, 1, 120) &&
@@ -180,6 +180,7 @@ service cloud.firestore {
         isOptStr(data, 'bio', 800) &&
         isOptStr(data, 'photoUrl', 350000) &&
         isOptStr(data, 'nextVisitDate', 20) &&
+        (!('dailyVisit' in data) || data.dailyVisit is bool) &&
         data.verified is bool &&
         data.active is bool &&
         data.createdAt is timestamp &&
@@ -188,7 +189,7 @@ service cloud.firestore {
 
     function isValidDoctorSchedule(data) {
       return data.keys().hasAll(['doctorId', 'doctorName', 'visitDate', 'startTime', 'endTime', 'maxTokens', 'bookedTokens', 'timeSlots', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['doctorId', 'doctorName', 'visitDate', 'startTime', 'endTime', 'maxTokens', 'bookedTokens', 'timeSlots', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['doctorId', 'doctorName', 'visitDate', 'startTime', 'endTime', 'maxTokens', 'bookedTokens', 'timeSlots', 'status', 'dailyVisit', 'notes', 'createdAt', 'updatedAt']) &&
         isValidId(data.doctorId) &&
         isValidStr(data.doctorName, 1, 120) &&
         isValidStr(data.visitDate, 8, 20) &&
@@ -199,6 +200,7 @@ service cloud.firestore {
         data.timeSlots is list && data.timeSlots.size() >= 1 && data.timeSlots.size() <= 24 &&
         data.timeSlots[0] is string && data.timeSlots[0].size() <= 40 &&
         data.status in ['scheduled', 'completed', 'cancelled'] &&
+        (!('dailyVisit' in data) || data.dailyVisit is bool) &&
         isOptStr(data, 'notes', 300) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;

@@ -94,9 +94,24 @@ export function AdminCatalogClinic({
     photoUrl: ASSETS.doctorMale as string,
     nextVisitDate: todayISO(),
     visitTime: '10:00 AM - 02:00 PM',
+    dailyVisit: false,
     verified: true,
     active: true,
   });
+
+  const getConsecutiveDates = (startIso: string, days = 7): string[] => {
+    const base = new Date(`${startIso || todayISO()}T00:00:00`);
+    const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
+    const out: string[] = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(safeBase.getTime() + i * 86400000);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      out.push(`${y}-${m}-${day}`);
+    }
+    return out;
+  };
 
   const parseSingleVisitTime = (raw: string) => {
     const cleanTime = cleanStr(raw, 40) || '10:00 AM - 02:00 PM';
@@ -142,6 +157,7 @@ export function AdminCatalogClinic({
     doctorId: '',
     visitDate: todayISO(),
     visitTime: '10:00 AM - 02:00 PM',
+    dailyVisit: false,
     status: 'scheduled' as DoctorSchedule['status'],
     notes: '',
   });
@@ -262,7 +278,8 @@ export function AdminCatalogClinic({
     e.preventDefault();
     setBusy(true);
     try {
-      const visitDate = cleanStr(docForm.nextVisitDate, 20);
+      const isDaily = Boolean(docForm.dailyVisit);
+      const visitDate = isDaily ? todayISO() : cleanStr(docForm.nextVisitDate, 20);
       const payload = {
         name: cleanStr(docForm.name, 120),
         qualification: cleanStr(docForm.qualification, 160),
@@ -273,6 +290,7 @@ export function AdminCatalogClinic({
         bio: cleanStr(docForm.bio, 800),
         photoUrl: cleanStr(docForm.photoUrl || ASSETS.doctorMale, 350000),
         nextVisitDate: visitDate,
+        dailyVisit: isDaily,
         verified: docForm.verified,
         active: docForm.active,
       };
@@ -280,38 +298,43 @@ export function AdminCatalogClinic({
       let savedDoctorId = editingDocId || '';
       if (editingDocId) {
         await updateDocument('doctors', editingDocId, payload);
-        notify('Doctor profile & visiting date updated.');
+        notify(isDaily ? 'Doctor updated as Daily Visit.' : 'Doctor profile & visiting date updated.');
       } else {
         savedDoctorId = await createDocument('doctors', payload);
-        notify('Doctor added with visiting date.');
+        notify(isDaily ? 'Doctor added with Daily Visit schedule.' : 'Doctor added with visiting date.');
       }
 
-      // Automatically create or update the visiting schedule for the selected visiting date & single time
+      // Automatically create or update visiting schedules for either Daily Visit (next 7 days) or the selected visiting date
       if (visitDate && savedDoctorId) {
         const { cleanTime, startTime, endTime } = parseSingleVisitTime(docForm.visitTime);
-        const existingSchedOnDate = schedules.find(
-          (s) => s.doctorId === savedDoctorId && s.visitDate === visitDate && s.status === 'scheduled'
-        );
-        if (existingSchedOnDate) {
-          await updateDocument('doctorSchedules', existingSchedOnDate.id, {
-            doctorName: payload.name,
-            startTime,
-            endTime,
-            timeSlots: [cleanTime],
-          }).catch(() => {});
-        } else {
-          await createDocument('doctorSchedules', {
-            doctorId: savedDoctorId,
-            doctorName: payload.name,
-            visitDate,
-            startTime,
-            endTime,
-            maxTokens: 500,
-            bookedTokens: 0,
-            timeSlots: [cleanTime],
-            status: 'scheduled',
-            notes: 'Scheduled via Doctor Profile visiting date.',
-          }).catch(() => {});
+        const datesToSync = isDaily ? getConsecutiveDates(todayISO(), 7) : [visitDate];
+        for (const targetDate of datesToSync) {
+          const existingSchedOnDate = schedules.find(
+            (s) => s.doctorId === savedDoctorId && s.visitDate === targetDate && s.status === 'scheduled'
+          );
+          if (existingSchedOnDate) {
+            await updateDocument('doctorSchedules', existingSchedOnDate.id, {
+              doctorName: payload.name,
+              startTime,
+              endTime,
+              timeSlots: [cleanTime],
+              dailyVisit: isDaily,
+            }).catch(() => {});
+          } else {
+            await createDocument('doctorSchedules', {
+              doctorId: savedDoctorId,
+              doctorName: payload.name,
+              visitDate: targetDate,
+              startTime,
+              endTime,
+              maxTokens: 500,
+              bookedTokens: 0,
+              timeSlots: [cleanTime],
+              status: 'scheduled',
+              dailyVisit: isDaily,
+              notes: isDaily ? 'Daily Visit schedule.' : 'Scheduled via Doctor Profile visiting date.',
+            }).catch(() => {});
+          }
         }
       }
 
@@ -327,6 +350,7 @@ export function AdminCatalogClinic({
         photoUrl: ASSETS.doctorMale,
         nextVisitDate: todayISO(),
         visitTime: '10:00 AM - 02:00 PM',
+        dailyVisit: false,
         verified: true,
         active: true,
       });
@@ -354,22 +378,71 @@ export function AdminCatalogClinic({
       }
       const { cleanTime, startTime, endTime } = parseSingleVisitTime(schedForm.visitTime);
       const existingSched = schedules.find((s) => s.id === editingSchedId);
-      const payload = {
-        doctorId: docObj.id,
-        doctorName: docObj.name,
-        visitDate: schedForm.visitDate,
-        startTime,
-        endTime,
-        maxTokens: existingSched?.maxTokens || 500,
-        bookedTokens: existingSched?.bookedTokens || 0,
-        timeSlots: [cleanTime],
-        status: schedForm.status,
-        notes: cleanStr(schedForm.notes, 300),
-      };
+
       if (editingSchedId) {
+        const payload = {
+          doctorId: docObj.id,
+          doctorName: docObj.name,
+          visitDate: schedForm.visitDate,
+          startTime,
+          endTime,
+          maxTokens: existingSched?.maxTokens || 500,
+          bookedTokens: existingSched?.bookedTokens || 0,
+          timeSlots: [cleanTime],
+          status: schedForm.status,
+          dailyVisit: Boolean(schedForm.dailyVisit),
+          notes: cleanStr(schedForm.notes, 300),
+        };
         await updateDocument('doctorSchedules', editingSchedId, payload);
         notify('Doctor schedule updated.');
+      } else if (schedForm.dailyVisit) {
+        const startIso = schedForm.visitDate || todayISO();
+        const datesToSync = getConsecutiveDates(startIso, 7);
+        for (const targetDate of datesToSync) {
+          const existingOnDate = schedules.find(
+            (s) => s.doctorId === docObj.id && s.visitDate === targetDate && s.status === 'scheduled'
+          );
+          if (existingOnDate) {
+            await updateDocument('doctorSchedules', existingOnDate.id, {
+              doctorName: docObj.name,
+              startTime,
+              endTime,
+              timeSlots: [cleanTime],
+              status: schedForm.status,
+              dailyVisit: true,
+            }).catch(() => {});
+          } else {
+            await createDocument('doctorSchedules', {
+              doctorId: docObj.id,
+              doctorName: docObj.name,
+              visitDate: targetDate,
+              startTime,
+              endTime,
+              maxTokens: 500,
+              bookedTokens: 0,
+              timeSlots: [cleanTime],
+              status: schedForm.status,
+              dailyVisit: true,
+              notes: cleanStr(schedForm.notes || 'Daily Visit schedule.', 300),
+            }).catch(() => {});
+          }
+        }
+        await updateDocument('doctors', docObj.id, { dailyVisit: true, nextVisitDate: startIso }).catch(() => {});
+        notify('Daily Visit schedule published for the next 7 days.');
       } else {
+        const payload = {
+          doctorId: docObj.id,
+          doctorName: docObj.name,
+          visitDate: schedForm.visitDate,
+          startTime,
+          endTime,
+          maxTokens: 500,
+          bookedTokens: 0,
+          timeSlots: [cleanTime],
+          status: schedForm.status,
+          dailyVisit: false,
+          notes: cleanStr(schedForm.notes, 300),
+        };
         await createDocument('doctorSchedules', payload);
         notify('Doctor visiting schedule created.');
       }
@@ -378,6 +451,7 @@ export function AdminCatalogClinic({
         doctorId: docObj.id,
         visitDate: todayISO(),
         visitTime: '10:00 AM - 02:00 PM',
+        dailyVisit: false,
         status: 'scheduled',
         notes: '',
       });
@@ -852,15 +926,50 @@ export function AdminCatalogClinic({
               />
               <div className="flex flex-col">
                 <label className="text-[11px] font-medium text-slate-600 mb-1">
-                  Doctor Visiting Date *
+                  Visit Type *
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={docForm.nextVisitDate}
-                  onChange={(e) => setDocForm({ ...docForm, nextVisitDate: e.target.value })}
-                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDocForm({ ...docForm, dailyVisit: false })}
+                    className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                      !docForm.dailyVisit
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Specific Date
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDocForm({ ...docForm, dailyVisit: true })}
+                    className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                      docForm.dailyVisit
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Daily Visit
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-col">
+                <label className="text-[11px] font-medium text-slate-600 mb-1">
+                  {docForm.dailyVisit ? 'Visiting Schedule' : 'Doctor Visiting Date *'}
+                </label>
+                {docForm.dailyVisit ? (
+                  <div className="px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg">
+                    Daily Visit (Every Day)
+                  </div>
+                ) : (
+                  <input
+                    type="date"
+                    required
+                    value={docForm.nextVisitDate}
+                    onChange={(e) => setDocForm({ ...docForm, nextVisitDate: e.target.value })}
+                    className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                )}
               </div>
               <div className="flex flex-col">
                 <label className="text-[11px] font-medium text-slate-600 mb-1">
@@ -1001,7 +1110,11 @@ export function AdminCatalogClinic({
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
-                    {upcomingDate ? (
+                    {d.dailyVisit ? (
+                      <span className="absolute inset-x-0 bottom-0 bg-emerald-800/95 text-white text-[9px] font-semibold text-center py-0.5 truncate">
+                        Daily Visit
+                      </span>
+                    ) : upcomingDate ? (
                       <span className="absolute inset-x-0 bottom-0 bg-emerald-900/90 text-white text-[9px] font-semibold font-mono-num text-center py-0.5 truncate">
                         {upcomingDate}
                       </span>
@@ -1012,7 +1125,9 @@ export function AdminCatalogClinic({
                     <p className="text-xs text-slate-600 truncate">{d.qualification} · {d.specialization}</p>
                     <p className="text-xs font-mono-num text-emerald-700 mt-0.5">
                       Fee: {formatINR(d.consultationFee)} ·{' '}
-                      {upcomingDate
+                      {d.dailyVisit
+                        ? `Daily Visit${upcomingTime ? ` (${upcomingTime})` : ''}`
+                        : upcomingDate
                         ? `Visit: ${upcomingDate}${upcomingTime ? ` (${upcomingTime})` : ''}`
                         : 'Date not set'}
                     </p>
@@ -1034,6 +1149,7 @@ export function AdminCatalogClinic({
                         photoUrl: d.photoUrl || ASSETS.doctorMale,
                         nextVisitDate: upcomingDate || todayISO(),
                         visitTime: upcomingTime || '10:00 AM - 02:00 PM',
+                        dailyVisit: Boolean(d.dailyVisit),
                         verified: d.verified,
                         active: d.active,
                       });
@@ -1084,7 +1200,9 @@ export function AdminCatalogClinic({
                 </select>
               </div>
               <div className="flex flex-col">
-                <label className="text-[11px] font-medium text-slate-600 mb-1">Visit Date *</label>
+                <label className="text-[11px] font-medium text-slate-600 mb-1">
+                  {schedForm.dailyVisit ? 'Start Date (Daily Visit) *' : 'Visit Date *'}
+                </label>
                 <input
                   type="date"
                   required
@@ -1116,13 +1234,26 @@ export function AdminCatalogClinic({
                 </select>
               </div>
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={schedForm.dailyVisit}
+                  onChange={(e) => setSchedForm({ ...schedForm, dailyVisit: e.target.checked })}
+                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>Daily Visit (Auto-schedule every day for next 7 days)</span>
+              </label>
               <button
                 type="submit"
                 disabled={busy}
                 className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
               >
-                {editingSchedId ? 'Update Schedule' : 'Publish Visiting Schedule'}
+                {editingSchedId
+                  ? 'Update Schedule'
+                  : schedForm.dailyVisit
+                  ? 'Publish Daily Visit Schedule'
+                  : 'Publish Visiting Schedule'}
               </button>
             </div>
           </form>
@@ -1143,7 +1274,14 @@ export function AdminCatalogClinic({
                 {schedules.map((s) => (
                   <tr key={s.id}>
                     <td className="px-4 py-3 font-semibold text-slate-900">{s.doctorName}</td>
-                    <td className="px-4 py-3 font-mono-num">{s.visitDate}</td>
+                    <td className="px-4 py-3 font-mono-num">
+                      {s.visitDate}
+                      {s.dailyVisit ? (
+                        <span className="ml-1.5 text-[10px] font-sans font-semibold text-emerald-700">
+                          · Daily Visit
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{formatSingleScheduleTime(s)}</td>
                     <td className="px-4 py-3 text-right font-mono-num">
                       {s.bookedTokens}
@@ -1158,6 +1296,7 @@ export function AdminCatalogClinic({
                             doctorId: s.doctorId,
                             visitDate: s.visitDate,
                             visitTime: formatSingleScheduleTime(s),
+                            dailyVisit: Boolean(s.dailyVisit),
                             status: s.status,
                             notes: s.notes || '',
                           });

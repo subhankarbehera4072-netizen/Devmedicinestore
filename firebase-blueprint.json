@@ -130,6 +130,7 @@
         "bio": { "type": "string", "maxLength": 800 },
         "photoUrl": { "type": "string", "maxLength": 350000 },
         "nextVisitDate": { "type": "string", "maxLength": 20 },
+        "dailyVisit": { "type": "boolean" },
         "verified": { "type": "boolean" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -151,6 +152,7 @@
         "bookedTokens": { "type": "number" },
         "timeSlots": { "type": "array" },
         "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "dailyVisit": { "type": "boolean" },
         "notes": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

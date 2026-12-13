@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Home,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
@@ -18,6 +19,7 @@ import {
   Navigation,
   Package,
   Phone,
+  Pill,
   Plus,
   Printer,
   Search,
@@ -395,7 +397,12 @@ export function CustomerStorefront({
     return upcoming?.visitDate || '';
   };
 
-  const renderDoctorPhoto = (photoUrl: string | undefined, name: string, visitDate?: string) => {
+  const renderDoctorPhoto = (
+    photoUrl: string | undefined,
+    name: string,
+    visitDate?: string,
+    dailyVisit?: boolean
+  ) => {
     const label = formatVisitDateBadge(visitDate);
     return (
       <div className="relative w-28 h-28 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
@@ -410,7 +417,7 @@ export function CustomerStorefront({
         />
         <div className="absolute inset-x-0 bottom-0 bg-emerald-950/90 backdrop-blur-[2px] text-white px-1.5 py-1 text-center">
           <p className="text-[10px] font-semibold leading-tight font-mono-num truncate">
-            {label ? `Visit: ${label}` : 'Date Soon'}
+            {dailyVisit ? 'Daily Visit' : label ? `Visit: ${label}` : 'Date Soon'}
           </p>
         </div>
       </div>
@@ -1024,67 +1031,21 @@ export function CustomerStorefront({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
-      {/* Slim Utility Bar: Language & Portal Access */}
-      <div className="bg-slate-900 text-slate-200 text-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-9 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 truncate">
-            <span className="truncate">{t('locationTag')}</span>
-            <span className="hidden sm:inline text-slate-500">·</span>
-            <span className="hidden sm:inline font-mono-num">{settings.phone}</span>
-          </div>
-          <div className="flex items-center gap-4 shrink-0">
-            <div className="flex items-center gap-2" role="group" aria-label="Language selector">
-              {(['en', 'hi', 'or'] as Language[]).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  className={`transition-colors whitespace-nowrap shrink-0 ${
-                    lang === code ? 'text-white font-semibold underline underline-offset-4' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {code === 'en' ? 'EN' : code === 'hi' ? 'हिन्दी' : 'ଓଡ଼ିଆ'}
-                </button>
-              ))}
-            </div>
-            <span className="text-slate-600">|</span>
-            <button
-              type="button"
-              onClick={onSwitchToDelivery}
-              className="text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              {t('deliveryPortal')}
-            </button>
-            {isAdmin ? (
-              <>
-                <span className="text-slate-600">|</span>
-                <button
-                  type="button"
-                  onClick={() => onSwitchToAdmin()}
-                  className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  {t('adminPanel')}
-                </button>
-              </>
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] pb-20">
+      {/* Clean Mobile-App Style Top Header: Store Logo & Name Only */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {view !== 'home' ? (
+              <button
+                type="button"
+                onClick={goBack}
+                className="inline-flex items-center justify-center w-9 h-9 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors shrink-0"
+                aria-label={t('back')}
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
             ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Top Bar Contract: 3 Zones (Brand Wordmark — 5 Nav Links — 1 Primary Action) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={goBack}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              aria-label={t('back')}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{t('back')}</span>
-            </button>
             <button
               type="button"
               onClick={() => navigate('home')}
@@ -1100,111 +1061,15 @@ export function CustomerStorefront({
             </button>
           </div>
 
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600">
+          {isAdmin ? (
             <button
               type="button"
-              onClick={() => navigate('medicines')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'medicines' || view === 'medicine_detail' ? 'text-emerald-700 font-semibold' : ''
-              }`}
+              onClick={() => onSwitchToAdmin()}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 transition-colors"
             >
-              {t('navMedicines')}
+              {t('adminPanel')}
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('doctors')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'doctors' || view === 'doctor_detail' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {t('navDoctors')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('prescription')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'prescription' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {t('navPrescription')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('gallery')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'gallery' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {t('navGallery')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('location')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'location' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {t('navLocation')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('track')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'track' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {t('navTrack')}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(user ? 'account' : 'auth')}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                view === 'account' || view === 'auth' ? 'text-emerald-700 font-semibold' : ''
-              }`}
-            >
-              {user ? t('navAccount') : t('signIn')}
-            </button>
-          </nav>
-
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setOrderSuccess(null);
-                navigate('cart');
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{t('navCart')}</span>
-              <span className="font-mono-num">({cartCount})</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile Nav Row */}
-        <div className="md:hidden border-t border-slate-100 px-4 py-2 flex items-center gap-5 overflow-x-auto text-xs font-medium text-slate-600">
-          <button type="button" onClick={() => navigate('medicines')} className="whitespace-nowrap shrink-0">
-            {t('navMedicines')}
-          </button>
-          <button type="button" onClick={() => navigate('doctors')} className="whitespace-nowrap shrink-0">
-            {t('navDoctors')}
-          </button>
-          <button type="button" onClick={() => navigate('prescription')} className="whitespace-nowrap shrink-0">
-            {t('navPrescription')}
-          </button>
-          <button type="button" onClick={() => navigate('gallery')} className="whitespace-nowrap shrink-0">
-            {t('navGallery')}
-          </button>
-          <button type="button" onClick={() => navigate('location')} className="whitespace-nowrap shrink-0">
-            {t('navLocation')}
-          </button>
-          <button type="button" onClick={() => navigate('track')} className="whitespace-nowrap shrink-0">
-            {t('navTrack')}
-          </button>
-          <button type="button" onClick={() => navigate(user ? 'account' : 'auth')} className="whitespace-nowrap shrink-0">
-            {user ? t('navAccount') : t('signIn')}
-          </button>
+          ) : null}
         </div>
       </header>
 
@@ -1237,17 +1102,17 @@ export function CustomerStorefront({
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => navigate('medicines')}
+                      onClick={() => navigate('doctors')}
                       className="px-5 py-3 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
-                      {t('heroPrimaryCta')}
+                      {t('heroSecondaryCta')}
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('doctors')}
+                      onClick={() => navigate('medicines')}
                       className="px-5 py-3 text-sm font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
-                      {t('heroSecondaryCta')}
+                      {t('heroPrimaryCta')}
                     </button>
                   </div>
 
@@ -1272,6 +1137,106 @@ export function CustomerStorefront({
                   className="w-full h-full object-cover"
                 />
               </div>
+            </section>
+
+            {/* Visiting Doctors Spotlight */}
+            <section className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">
+                    {todaysSchedules.length > 0 ? t('todaysDoctors') : t('allDoctors')}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Verified physicians · Sequential daily tokens · Instant WhatsApp confirmation
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('doctors')}
+                  className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
+                >
+                  All Visiting Schedules
+                </button>
+              </div>
+
+              {doctors.filter((d) => d.active !== false).length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
+                  No visiting doctors have been added yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {doctors
+                    .filter((d) => d.active !== false)
+                    .slice(0, 4)
+                    .map((docItem) => {
+                      const nextSched =
+                        (docItem.nextVisitDate
+                          ? schedules.find(
+                              (s) =>
+                                s.doctorId === docItem.id &&
+                                s.status === 'scheduled' &&
+                                s.visitDate === docItem.nextVisitDate
+                            )
+                          : undefined) ||
+                        schedules.find(
+                          (s) => s.doctorId === docItem.id && s.status === 'scheduled' && s.visitDate >= today
+                        );
+                      const displayVisitDate = resolveDoctorVisitDate(docItem);
+                      return (
+                        <div
+                          key={docItem.id}
+                          className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row gap-5 items-start"
+                        >
+                          {renderDoctorPhoto(
+                            docItem.photoUrl,
+                            docItem.name,
+                            displayVisitDate,
+                            Boolean(docItem.dailyVisit || nextSched?.dailyVisit)
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs text-emerald-700 font-medium">
+                              {docItem.verified ? 'Verified Physician' : 'Visiting Doctor'} · {docItem.specialization}
+                            </p>
+                            <h3 className="text-lg font-bold text-slate-900 mt-0.5">{docItem.name}</h3>
+                            <p className="text-xs text-slate-600 mt-0.5">{docItem.qualification}</p>
+                            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                              <span className="font-mono-num font-semibold text-slate-900">
+                                {t('consultationFee')}: {formatINR(docItem.consultationFee)}
+                              </span>
+                              {nextSched ? (
+                                <span className="font-medium text-emerald-800">
+                                  {docItem.dailyVisit || nextSched.dailyVisit
+                                    ? 'Daily Visit'
+                                    : nextSched.visitDate === today
+                                    ? 'Today'
+                                    : nextSched.visitDate}{' '}
+                                  · {getScheduleDisplayTime(nextSched)}
+                                </span>
+                              ) : docItem.dailyVisit ? (
+                                <span className="font-medium text-emerald-700">Daily Visit</span>
+                              ) : displayVisitDate ? (
+                                <span className="font-mono-num font-medium text-emerald-700">
+                                  Visit Date: {formatVisitDateBadge(displayVisitDate)}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Next visit date pending</span>
+                              )}
+                            </div>
+                            <div className="mt-4">
+                              <button
+                                type="button"
+                                onClick={() => openDoctorDetail(docItem, nextSched)}
+                                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                              >
+                                {t('bookAppointment')}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
             </section>
 
             {/* Search & Featured Medicines */}
@@ -1360,94 +1325,6 @@ export function CustomerStorefront({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                   {filteredMedicines.slice(0, 6).map(renderMedicineCard)}
-                </div>
-              )}
-            </section>
-
-            {/* Visiting Doctors Spotlight */}
-            <section className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-bold text-slate-900">
-                    {todaysSchedules.length > 0 ? t('todaysDoctors') : t('allDoctors')}
-                  </h2>
-                  <p className="text-sm text-slate-500 mt-1">
-                    Verified physicians · Sequential daily tokens · Instant WhatsApp confirmation
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('doctors')}
-                  className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
-                >
-                  All Visiting Schedules
-                </button>
-              </div>
-
-              {doctors.filter((d) => d.active !== false).length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
-                  No visiting doctors have been added yet.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {doctors
-                    .filter((d) => d.active !== false)
-                    .slice(0, 4)
-                    .map((docItem) => {
-                      const nextSched =
-                        (docItem.nextVisitDate
-                          ? schedules.find(
-                              (s) =>
-                                s.doctorId === docItem.id &&
-                                s.status === 'scheduled' &&
-                                s.visitDate === docItem.nextVisitDate
-                            )
-                          : undefined) ||
-                        schedules.find(
-                          (s) => s.doctorId === docItem.id && s.status === 'scheduled' && s.visitDate >= today
-                        );
-                      const displayVisitDate = resolveDoctorVisitDate(docItem);
-                      return (
-                        <div
-                          key={docItem.id}
-                          className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row gap-5 items-start"
-                        >
-                          {renderDoctorPhoto(docItem.photoUrl, docItem.name, displayVisitDate)}
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs text-emerald-700 font-medium">
-                              {docItem.verified ? 'Verified Physician' : 'Visiting Doctor'} · {docItem.specialization}
-                            </p>
-                            <h3 className="text-lg font-bold text-slate-900 mt-0.5">{docItem.name}</h3>
-                            <p className="text-xs text-slate-600 mt-0.5">{docItem.qualification}</p>
-                            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                              <span className="font-mono-num font-semibold text-slate-900">
-                                {t('consultationFee')}: {formatINR(docItem.consultationFee)}
-                              </span>
-                              {nextSched ? (
-                                <span className="font-medium text-emerald-800">
-                                  {nextSched.visitDate === today ? 'Today' : nextSched.visitDate} · {getScheduleDisplayTime(nextSched)}
-                                </span>
-                              ) : displayVisitDate ? (
-                                <span className="font-mono-num font-medium text-emerald-700">
-                                  Visit Date: {formatVisitDateBadge(displayVisitDate)}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">Next visit date pending</span>
-                              )}
-                            </div>
-                            <div className="mt-4">
-                              <button
-                                type="button"
-                                onClick={() => openDoctorDetail(docItem, nextSched)}
-                                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
-                              >
-                                {t('bookAppointment')}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
                 </div>
               )}
             </section>
@@ -1832,10 +1709,16 @@ export function CustomerStorefront({
                           key={sched.id}
                           className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row gap-5"
                         >
-                          {renderDoctorPhoto(docObj?.photoUrl, sched.doctorName, sched.visitDate)}
+                          {renderDoctorPhoto(
+                            docObj?.photoUrl,
+                            sched.doctorName,
+                            sched.visitDate,
+                            Boolean(docObj?.dailyVisit || sched.dailyVisit)
+                          )}
                           <div className="flex-1 min-w-0">
                             <p className="text-xs text-emerald-700 font-medium">
                               {docObj?.verified ? 'Verified Doctor' : 'Visiting Doctor'} · {docObj?.specialization || 'Consultation'}
+                              {docObj?.dailyVisit || sched.dailyVisit ? ' · Daily Visit' : ''}
                             </p>
                             <h3 className="text-lg font-bold text-slate-900 mt-0.5">{sched.doctorName}</h3>
                             <p className="text-xs text-slate-600">{docObj?.qualification}</p>
@@ -1878,10 +1761,11 @@ export function CustomerStorefront({
                     const visitDate = resolveDoctorVisitDate(docObj);
                     return (
                     <div key={docObj.id} className="bg-white border border-slate-200 rounded-xl p-6 flex gap-5">
-                      {renderDoctorPhoto(docObj.photoUrl, docObj.name, visitDate)}
+                      {renderDoctorPhoto(docObj.photoUrl, docObj.name, visitDate, Boolean(docObj.dailyVisit))}
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-emerald-700 font-medium">
                           {docObj.verified ? 'Verified' : 'Visiting'} · {docObj.specialization}
+                          {docObj.dailyVisit ? ' · Daily Visit' : ''}
                         </p>
                         <h3 className="text-lg font-bold text-slate-900 mt-0.5">{docObj.name}</h3>
                         <p className="text-xs text-slate-600">{docObj.qualification}</p>
@@ -1928,7 +1812,8 @@ export function CustomerStorefront({
                     resolveDoctorVisitDate(
                       selectedDoctor,
                       schedules.find((s) => s.id === selectedScheduleId)?.visitDate
-                    )
+                    ),
+                    Boolean(selectedDoctor.dailyVisit)
                   )}
                   <div>
                     <p className="text-xs text-emerald-700 font-semibold">
@@ -3918,13 +3803,27 @@ export function CustomerStorefront({
             </p>
           </div>
           <div className="space-y-2 text-xs">
-            <p className="font-semibold text-slate-900">Quick Access</p>
-            <div className="flex flex-col items-start gap-1.5 text-slate-600">
-              <button type="button" onClick={() => navigate('medicines')} className="hover:text-emerald-700">
-                Browse Medicines
-              </button>
+            <p className="font-semibold text-slate-900">Quick Access & Language</p>
+            <div className="flex items-center gap-3 pb-2 border-b border-slate-100" role="group" aria-label="Language selector">
+              {(['en', 'hi', 'or'] as Language[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`transition-colors whitespace-nowrap shrink-0 ${
+                    lang === code ? 'text-emerald-700 font-semibold underline underline-offset-4' : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {code === 'en' ? 'EN' : code === 'hi' ? 'हिन्दी' : 'ଓଡ଼ିଆ'}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-col items-start gap-1.5 text-slate-600 pt-1">
               <button type="button" onClick={() => navigate('doctors')} className="hover:text-emerald-700">
                 Doctor Appointments & Tokens
+              </button>
+              <button type="button" onClick={() => navigate('medicines')} className="hover:text-emerald-700">
+                Browse Medicines
               </button>
               <button type="button" onClick={() => navigate('prescription')} className="hover:text-emerald-700">
                 Upload Prescription
@@ -3945,6 +3844,113 @@ export function CustomerStorefront({
           </div>
         </div>
       </footer>
+
+      {/* Fixed Mobile-App Style Bottom Navigation Bar */}
+      <nav
+        aria-label="App Navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_12px_rgba(15,23,42,0.06)]"
+      >
+        <div className="max-w-5xl mx-auto flex items-center md:grid md:grid-cols-9 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[
+            {
+              id: 'home',
+              label: t('navHome'),
+              icon: Home,
+              active: view === 'home',
+              onClick: () => navigate('home'),
+            },
+            {
+              id: 'doctors',
+              label: t('navDoctors'),
+              icon: Stethoscope,
+              active: view === 'doctors' || view === 'doctor_detail',
+              onClick: () => navigate('doctors'),
+            },
+            {
+              id: 'medicines',
+              label: t('navMedicines'),
+              icon: Pill,
+              active: view === 'medicines' || view === 'medicine_detail',
+              onClick: () => navigate('medicines'),
+            },
+            {
+              id: 'prescription',
+              label: t('navPrescription'),
+              icon: FileText,
+              active: view === 'prescription',
+              onClick: () => navigate('prescription'),
+            },
+            {
+              id: 'cart',
+              label: t('navCart'),
+              icon: ShoppingBag,
+              badge: cartCount,
+              active: view === 'cart',
+              onClick: () => {
+                setOrderSuccess(null);
+                navigate('cart');
+              },
+            },
+            {
+              id: 'gallery',
+              label: t('navGallery'),
+              icon: ImageIcon,
+              active: view === 'gallery',
+              onClick: () => navigate('gallery'),
+            },
+            {
+              id: 'location',
+              label: t('navLocation'),
+              icon: MapPin,
+              active: view === 'location',
+              onClick: () => navigate('location'),
+            },
+            {
+              id: 'track',
+              label: t('navTrack'),
+              icon: Truck,
+              active: view === 'track',
+              onClick: () => navigate('track'),
+            },
+            {
+              id: 'account',
+              label: user ? t('navAccount') : t('signIn'),
+              icon: UserIcon,
+              active: view === 'account' || view === 'auth',
+              onClick: () => navigate(user ? 'account' : 'auth'),
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`relative min-w-[70px] md:min-w-0 h-[62px] px-2 flex flex-col items-center justify-center gap-1 shrink-0 transition-colors ${
+                  item.active
+                    ? 'text-emerald-700 font-semibold'
+                    : 'text-slate-500 hover:text-slate-900 font-medium'
+                }`}
+              >
+                {item.active ? (
+                  <span className="absolute top-0 left-3 right-3 h-0.5 bg-emerald-700 rounded-b" />
+                ) : null}
+                <span className="relative flex items-center justify-center">
+                  <Icon className="w-5 h-5" />
+                  {item.badge && item.badge > 0 ? (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-700 text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
