@@ -13,6 +13,7 @@ import {
   FileText,
   Home,
   Image as ImageIcon,
+  LogOut,
   MapPin,
   MessageCircle,
   Minus,
@@ -23,6 +24,7 @@ import {
   Plus,
   Printer,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Stethoscope,
@@ -91,7 +93,8 @@ type StoreView =
   | 'cart'
   | 'track'
   | 'account'
-  | 'auth';
+  | 'auth'
+  | 'settings';
 
 interface CustomerStorefrontProps {
   onSwitchToAdmin: (section?: 'dashboard' | 'store_media') => void;
@@ -3782,6 +3785,142 @@ export function CustomerStorefront({
             </div>
           </div>
         ) : null}
+
+        {view === 'settings' ? (
+          <div className="max-w-2xl mx-auto space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 font-display">{t('settings')}</h1>
+              <p className="text-sm text-slate-500 mt-1">
+                Sign in to your account, track orders, and manage app preferences.
+              </p>
+            </div>
+
+            {/* Primary Settings Menu: Sign In / Account + Track Order */}
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => navigate(user ? 'account' : 'auth')}
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                    <UserIcon className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {user ? profile?.name || user.displayName || t('navAccount') : t('signIn')}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                      {user
+                        ? user.email || 'View orders, appointments & profile'
+                        : 'Sign in or register for orders, tokens & prescriptions'}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('track')}
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="w-10 h-10 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                    <Truck className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{t('navTrack')}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Check live order & delivery status using your Order ID
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => onSwitchToAdmin()}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900">{t('adminPanel')}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Manage medicines, doctors, orders & store settings
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              ) : null}
+
+              {isDelivery ? (
+                <button
+                  type="button"
+                  onClick={onSwitchToDelivery}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                      <Package className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900">{t('deliveryPortal')}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        View assigned deliveries and update delivery status
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              ) : null}
+            </div>
+
+            {/* Language Selector */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Language</p>
+                <p className="text-xs text-slate-500 mt-0.5">Choose your preferred display language</p>
+              </div>
+              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg" role="group" aria-label="Language selector">
+                {(['en', 'hi', 'or'] as Language[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setLang(code)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      lang === code
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {code === 'en' ? 'English' : code === 'hi' ? 'हिन्दी' : 'ଓଡ଼ିଆ'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  navigate('home');
+                }}
+                className="w-full px-5 py-3.5 text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl flex items-center justify-center gap-2 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                {t('signOut')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </main>
 
       {/* Clean Pharmacy Footer */}
@@ -3850,7 +3989,7 @@ export function CustomerStorefront({
         aria-label="App Navigation"
         className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_12px_rgba(15,23,42,0.06)]"
       >
-        <div className="max-w-5xl mx-auto flex items-center md:grid md:grid-cols-9 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="max-w-5xl mx-auto flex items-center md:grid md:grid-cols-8 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[
             {
               id: 'home',
@@ -3906,18 +4045,15 @@ export function CustomerStorefront({
               onClick: () => navigate('location'),
             },
             {
-              id: 'track',
-              label: t('navTrack'),
-              icon: Truck,
-              active: view === 'track',
-              onClick: () => navigate('track'),
-            },
-            {
-              id: 'account',
-              label: user ? t('navAccount') : t('signIn'),
-              icon: UserIcon,
-              active: view === 'account' || view === 'auth',
-              onClick: () => navigate(user ? 'account' : 'auth'),
+              id: 'settings',
+              label: t('settings'),
+              icon: Settings,
+              active:
+                view === 'settings' ||
+                view === 'track' ||
+                view === 'account' ||
+                view === 'auth',
+              onClick: () => navigate('settings'),
             },
           ].map((item) => {
             const Icon = item.icon;
@@ -3926,7 +4062,7 @@ export function CustomerStorefront({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className={`relative min-w-[70px] md:min-w-0 h-[62px] px-2 flex flex-col items-center justify-center gap-1 shrink-0 transition-colors ${
+                className={`relative min-w-[60px] md:min-w-0 h-[62px] px-1.5 flex flex-col items-center justify-center gap-1 shrink-0 transition-colors ${
                   item.active
                     ? 'text-emerald-700 font-semibold'
                     : 'text-slate-500 hover:text-slate-900 font-medium'
